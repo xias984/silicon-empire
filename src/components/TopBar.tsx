@@ -1,0 +1,69 @@
+import { useEffect, useRef } from 'react';
+import { stageForEarnings } from '../data/protagonist';
+import { formatMoney, formatNumber, formatPercent } from '../engine/format';
+import { GameStore } from '../engine/store';
+import type { BuyMode } from '../engine/types';
+import { ICON_GEAR } from '../sprites/icons';
+import { AngelIcon, MarcoPortrait } from '../sprites/Portraits';
+import { PixelIcon } from './PixelIcon';
+
+const MODES: BuyMode[] = [1, 10, 100, 'max'];
+
+export function TopBar({ game, onSettings }: { game: GameStore; onSettings: () => void }) {
+  const headerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const sync = () => {
+      document.documentElement.style.setProperty('--topbar-h', el.offsetHeight + 'px');
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const s = game.state;
+  const stage = stageForEarnings(s.totalEarnings);
+  return (
+    <header ref={headerRef} className="topbar">
+      <div className="topbar-inner">
+        <div className="brand">
+          <MarcoPortrait stage={stage.id} size={36} />
+          <div className="brand-text">
+            <span className="logo">SILICON EMPIRE</span>
+            <span className="rank">{stage.name}</span>
+          </div>
+          <button className="icon-btn settings-btn" onClick={onSettings} aria-label="Impostazioni">
+            <PixelIcon grid={ICON_GEAR} size={22} />
+          </button>
+        </div>
+
+        <div className="hud">
+          <div className="cash-box">
+            <span className="cash" aria-live="polite">{formatMoney(s.cash)}</span>
+            <span className="persec">{formatMoney(game.stats.totalPerSec)}/sec</span>
+          </div>
+          <div className="angel-box" title="Angeli Investitori attivi">
+            <AngelIcon size={22} />
+            <span className="angel-count">{formatNumber(s.angels, 0)}</span>
+            <span className="angel-pct">+{formatPercent(s.angels * game.stats.angelEff)}</span>
+          </div>
+        </div>
+
+        <div className="buy-modes" role="radiogroup" aria-label="Quantità di acquisto">
+          {MODES.map((m) => (
+            <button
+              key={m}
+              role="radio"
+              aria-checked={s.buyMode === m}
+              className={`mode-btn ${s.buyMode === m ? 'active' : ''}`}
+              onClick={() => game.setBuyMode(m)}
+            >
+              {m === 'max' ? 'MAX' : `${m}x`}
+            </button>
+          ))}
+        </div>
+      </div>
+    </header>
+  );
+}

@@ -1,0 +1,112 @@
+export type BuyMode = 1 | 10 | 100 | 'max';
+
+export interface BusinessState {
+  owned: number;
+  /** 0..1 progress of the current cycle. */
+  progress: number;
+  /** True while a manual cycle is in progress. */
+  running: boolean;
+  manager: boolean;
+}
+
+export interface Settings {
+  sound: boolean;
+  crt: boolean;
+}
+
+export type BoostKind = 'profit' | 'speed' | 'tap';
+
+/** Temporary multiplier granted by a diorama event. */
+export interface ActiveBoost {
+  id: string;
+  label: string;
+  kind: BoostKind;
+  multiplier: number;
+  /** Epoch ms. */
+  endsAt: number;
+}
+
+export type MissionType =
+  | 'buy_business'
+  | 'diorama_taps'
+  | 'buy_upgrade'
+  | 'hire_manager'
+  | 'claim_event'
+  | 'earn_cash';
+
+export type MissionReward = 'cash' | 'speed' | 'profit';
+
+export interface Mission {
+  id: string;
+  type: MissionType;
+  /** Only for buy_business. */
+  bizId?: number;
+  target: number;
+  /** Units owned for buy_business; amount done since the mission started for every other type. */
+  progress: number;
+  reward: MissionReward;
+}
+
+export interface MissionsState {
+  /** Always two missions of different types. */
+  slots: Mission[];
+  completedCount: number;
+}
+
+export interface GameState {
+  version: number;
+  cash: number;
+  /** Earnings since the last prestige. */
+  sessionEarnings: number;
+  /** All-time earnings across every prestige. */
+  totalEarnings: number;
+  /** Active (unspent) angels. */
+  angels: number;
+  /** Total angels ever claimed (includes spent ones). */
+  angelsClaimed: number;
+  prestiges: number;
+  businesses: BusinessState[];
+  cashUpgrades: string[];
+  angelUpgrades: string[];
+  /** Unlocked chapter indices. */
+  chapters: number[];
+  /** Chapters whose dialogue has been shown. */
+  chaptersSeen: number[];
+  /** Number of chapters unlocked when the Storia tab was last opened. */
+  storyTabSeen: number;
+  managersHiredEver: number;
+  buyMode: BuyMode;
+  settings: Settings;
+  lastSaved: number;
+  startedAt: number;
+  playTime: number;
+  /** Missing in saves made before diorama events; sanitizeState defaults it to []. */
+  activeBoosts: ActiveBoost[];
+  /** Missing in saves made before Missioni Lampo; sanitizeState fills it with two fresh missions. */
+  missions?: MissionsState;
+}
+
+export interface BusinessStats {
+  /** Cash per completed cycle. */
+  profit: number;
+  /** Seconds per cycle. */
+  cycle: number;
+  /** Cash per second when managed. */
+  perSec: number;
+  profitMult: number;
+  speedMult: number;
+}
+
+export interface DerivedStats {
+  biz: BusinessStats[];
+  globalMult: number;
+  angelEff: number;
+  angelMult: number;
+  storyMult: number;
+  totalPerSec: number;
+}
+
+export interface OfflineReport {
+  seconds: number;
+  earned: number;
+}

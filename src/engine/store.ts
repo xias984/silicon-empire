@@ -1,0 +1,609 @@
+import { useSyncExternalStore } from 'react';
+import { BUSINESSES } from '../data/businesses';
+import { MANAGERS } from '../data/managers';
+import { ALL_MILESTONES, BUSINESS_MILESTONES, milestoneLabel } from '../data/milestones';
+import { ANGEL_UPGRADES, ANGEL_UPGRADE_MAP, CASH_UPGRADES, CASH_UPGRADE_MAP } from '../data/upgrades';
+import { CHAPTERS } from '../data/story';
+import { describeOutcome, DIORAMA_EVENT_MAP } from '../data/dioramaEvents';
+import type { BoostSpec, DioramaEvent, EventOutcome } from '../data/dioramaEvents';
+import {
+  createMission,
+  createMissions,
+  MISSION_BOOSTS,
+  missionCash,
+  missionDone,
+  missionRewardLabel,
+} from '../data/missions';
+import { playSfx, setSoundEnabled, Sfx } from './audio';
+import { EventBus, ToastTone } from './events';
+import { formatMoney } from './format';
+import { bulkCost,claimableAngels, maxAffordable, safeNum } from './math';
+import { clearStorage, exportSave, importSave, loadFromStorage, saveToStorage } from './save';
+import { createInitialState, freshBusinesses } from './state';
+import { boostMultiplier, computeStats, eventCash, liveBoosts, minOwned, tapValue } from './stats';
+import type {
+  BuyMode,
+  DerivedStats,
+  GameState,
+  MissionReward,
+  MissionsState,
+  MissionType,
+  OfflineReport,
+} from './types';
+
+const AUTOSAVE_MS = 5000;
+const NOTIFY_MS = 100;
+const STORY_CHECK_MS = 250;
+const MAX_OFFLINE_SECONDS = 7 * 24 * 3600;
+
+export interface BuyInfo {
+  qty: number;
+  cost: number;
+  affordable: boolean;
+}
+
+export interface EventResult {
+  cash: number;
+  /** False only when a risky choice went wrong. */
+  success: boolean;
+}
+
+export interface MissionResult {
+  reward: MissionReward;
+  /** 0 for boost rewards. */
+  cash: number;
+}
+
+export class GameStore {
+  state: GameState;
+  stats: DerivedStats;
+  offline: OfflineReport | null = null;
+  readonly events = new EventBus();
+  /** Rolls new missions; replaceable in tests. */
+  rng: () => number = Math.random;
+
+  private version = 0;
+  private listeners = new Set<() => void>();
+  private lastNotify = 0;
+  private lastSave = 0;
+  private lastStoryCheck = 0;
+  private rafId = 0;
+  private lastFrame = 0;
+
+  constructor() {
+    const loaded = loadFromStorage();
+    this.state = loaded ?? createInitialState();
+    this.stats = computeStats(this.state);
+    setSoundEnabled(this.state.settings.sound);
+    if (loaded) this.applyOffline();
+    this.checkStory(true);
+  }
+
+  // ---------------- subscription ----------------
+  subscribe = (l: () => void): (() => void) => {
+    this.listeners.add(l);
+    return () => {
+      this.listeners.delete(l);
+    };
+  };
+
+  getVersion = (): number => this.version;
+
+  notify(): void {
+    this.stats = computeStats(this.state);
+    this.version++;
+    this.lastNotify = performance.now();
+    this.listeners.forEach((l) => l());
+  }
+
+  sfx(name: Sfx): void {
+    if (this.state.settings.sound) playSfx(name);
+  }
+
+  toast(text: string, tone: ToastTone = 'info'): void {
+    this.events.emit({ type: 'toast', text, tone });
+  }
+
+  // ---------------- loop ----------------
+  start(): void {
+    if (this.rafId) return;
+    this.lastFrame = performance.now();
+    this.lastSave = this.lastFrame;
+    const frame = (now: number) => {
+      const dt = Math.min(Math.max(0, (now - this.lastFrame) / 1000), MAX_OFFLINE_SECONDS);
+      this.lastFrame = now;
+      this.tick(dt);
+      if (now - this.lastStoryCheck > STORY_CHECK_MS) {
+        this.lastStoryCheck = now;
+        this.checkStory(false);
+      }
+      if (now - this.lastSave > AUTOSAVE_MS) {
+        this.lastSave = now;
+        this.save();
+      }
+      if (now - this.lastNotify > NOTIFY_MS) this.notify();
+      this.rafId = requestAnimationFrame(frame);
+    };
+    this.rafId = requestAnimationFrame(frame);
+  }
+
+  stop(): void {
+    cancelAnimationFrame(this.rafId);
+    this.rafId = 0;
+  }
+
+  /** `countsForMissions` is false for offline earnings and mission rewards. */
+  private earn(amount: number, countsForMissions = true): void {
+    const a = safeNum(amount);
+    if (a <= 0) return;
+    const s = this.state;
+    s.cash = safeNum(s.cash + a);
+    s.sessionEarnings = safeNum(s.sessionEarnings + a);
+    s.totalEarnings = safeNum(s.totalEarnings + a);
+    if (countsForMissions) this.trackMission('earn_cash', a);
+  }
+
+  tick(dt: number, now = Date.now()): void {
+    if (!(dt > 0)) return;
+    const s = this.state;
+    s.playTime += dt;
+    const expired = s.activeBoosts.filter((b) => b.endsAt <= now);
+    if (expired.length === 0) {
+      this.produce(dt, this.stats);
+      return;
+    }
+    // A frame can span minutes after the browser tab was hidden: only pay each boost up to its expiry.
+    let from = now - dt * 1000;
+    for (const end of expired.map((b) => b.endsAt).sort((a, b) => a - b)) {
+      if (end <= from) continue;
+      this.produce((end - from) / 1000, computeStats(s, from));
+      from = end;
+    }
+    s.activeBoosts = liveBoosts(s.activeBoosts, now);
+    this.stats = computeStats(s, now);
+    this.produce((now - from) / 1000, this.stats);
+  }
+
+  private produce(dt: number, stats: DerivedStats): void {
+    if (!(dt > 0)) return;
+    const s = this.state;
+    for (let i = 0; i < s.businesses.length; i++) {
+      const b = s.businesses[i];
+      if (b.owned <= 0) continue;
+      const { cycle, profit } = stats.biz[i];
+      if (!(cycle > 0)) continue;
+      if (b.manager) {
+        b.progress += dt / cycle;
+        if (b.progress >= 1) {
+          const cycles = Math.floor(b.progress);
+          b.progress -= cycles;
+          if (!Number.isFinite(b.progress) || b.progress < 0) b.progress = 0;
+          const amount = profit * cycles;
+          this.earn(amount);
+          this.events.emit({ type: 'earn', biz: i, amount, cycles });
+        }
+      } else if (b.running) {
+        b.progress += dt / cycle;
+        if (b.progress >= 1) {
+          b.progress = 0;
+          b.running = false;
+          this.earn(profit);
+          this.events.emit({ type: 'earn', biz: i, amount: profit, cycles: 1 });
+        }
+      }
+    }
+  }
+
+  private applyOffline(): void {
+    const s = this.state;
+    const elapsed = Math.min(MAX_OFFLINE_SECONDS, Math.max(0, (Date.now() - s.lastSaved) / 1000));
+    if (elapsed < 5) return;
+    const stats = computeStats(s);
+    let earned = stats.totalPerSec * elapsed;
+    // Finish manual cycles that were in progress when the game was closed.
+    s.businesses.forEach((b, i) => {
+      if (!b.manager && b.running && b.owned > 0) {
+        const remaining = (1 - b.progress) * stats.biz[i].cycle;
+        if (elapsed >= remaining) {
+          earned += stats.biz[i].profit;
+          b.running = false;
+          b.progress = 0;
+        } else {
+          b.progress += elapsed / stats.biz[i].cycle;
+        }
+      }
+    });
+    earned = safeNum(earned);
+    if (earned > 0) {
+      this.earn(earned, false);
+      if (elapsed >= 30) this.offline = { seconds: elapsed, earned };
+    }
+    s.lastSaved = Date.now();
+  }
+
+  dismissOffline(): void {
+    this.offline = null;
+    this.notify();
+  }
+
+  // ---------------- story ----------------
+  private checkStory(silent: boolean): void {
+    const s = this.state;
+    let changed = false;
+    for (const ch of CHAPTERS) {
+      if (s.chapters.includes(ch.id)) continue;
+      if (!ch.check(s)) break; // chapters unlock in order
+      s.chapters.push(ch.id);
+      changed = true;
+      this.events.emit({ type: 'chapter', id: ch.id });
+      if (!silent || ch.id > 0) {
+        this.toast(`Nuovo capitolo: ${ch.title}`, 'story');
+        this.sfx('story');
+      }
+    }
+    if (changed) {
+      this.save();
+      this.notify();
+    }
+  }
+
+  pendingDialogue(): number | null {
+    const s = this.state;
+    for (const id of s.chapters) if (!s.chaptersSeen.includes(id)) return id;
+    return null;
+  }
+
+  markChapterSeen(id: number): void {
+    if (!this.state.chaptersSeen.includes(id)) this.state.chaptersSeen.push(id);
+    this.save();
+    this.notify();
+  }
+
+  markStoryTabSeen(): void {
+    if (this.state.storyTabSeen !== this.state.chapters.length) {
+      this.state.storyTabSeen = this.state.chapters.length;
+      this.notify();
+    }
+  }
+
+  // ---------------- businesses ----------------
+  clickBusiness(i: number): void {
+    const b = this.state.businesses[i];
+    if (!b || b.owned <= 0) return;
+    if (b.manager) return;
+    if (!b.running) {
+      b.running = true;
+      b.progress = 0;
+      this.sfx('click');
+      this.notify();
+    }
+  }
+
+  /** Cash one diorama tap would award right now. */
+  tapValue(): number {
+    return safeNum(tapValue(this.stats) * boostMultiplier(this.state.activeBoosts, 'tap'));
+  }
+
+  /** Active income: tap the empire diorama. Returns the amount earned. */
+  tapDiorama(): number {
+    const amount = this.tapValue();
+    this.earn(amount);
+    this.trackMission('diorama_taps');
+    this.sfx('click');
+    this.notify();
+    return amount;
+  }
+
+  // ---------------- missions ----------------
+  get missions(): MissionsState {
+    return (this.state.missions ??= createMissions(this.state, this.rng));
+  }
+
+  private trackMission(type: MissionType, amount = 1): void {
+    for (const m of this.missions.slots) {
+      if (m.type === type) m.progress = Math.min(m.target, m.progress + amount);
+    }
+  }
+
+  /** Award a completed mission and refill its slot. Returns null when the id is unknown or not completed yet. */
+  claimMission(missionId: string, now = Date.now()): MissionResult | null {
+    const s = this.state;
+    const missions = this.missions;
+    const slot = missions.slots.findIndex((m) => m.id === missionId);
+    if (slot < 0 || !missionDone(missions.slots[slot])) return null;
+
+    const { reward, type } = missions.slots[slot];
+    const stats = computeStats(s, now);
+    const label = missionRewardLabel(reward, stats);
+    let cash = 0;
+    if (reward === 'cash') {
+      cash = missionCash(stats);
+      this.earn(cash, false);
+    } else {
+      this.addBoost('mission', 'Missione Lampo', MISSION_BOOSTS[reward], now);
+    }
+    missions.completedCount += 1;
+    missions.slots[slot] = createMission(s, slot, missions.slots[1 - slot], this.rng, type);
+    this.toast(`Missione completata! ${label}`, 'good');
+    this.sfx('jackpot');
+    this.notify();
+    this.save();
+    return { reward, cash };
+  }
+
+  // ---------------- diorama events ----------------
+  /** Start a timed boost; the same source refreshes its boost instead of stacking. */
+  private addBoost(source: string, label: string, b: BoostSpec, now: number): void {
+    const id = `${source}:${b.kind}`;
+    this.state.activeBoosts = [
+      ...liveBoosts(this.state.activeBoosts, now).filter((x) => x.id !== id),
+      { id, label, kind: b.kind, multiplier: b.multiplier, endsAt: now + b.seconds * 1000 },
+    ];
+  }
+
+  /** Pay out an outcome: cash now, plus timed boosts. */
+  private applyOutcome(ev: DioramaEvent, outcome: EventOutcome, now: number): number {
+    const cash = outcome.cashSeconds ? eventCash(computeStats(this.state, now), outcome.cashSeconds) : 0;
+    this.earn(cash);
+    this.trackMission('claim_event');
+    for (const b of outcome.boosts ?? []) this.addBoost(ev.id, ev.name, b, now);
+    return cash;
+  }
+
+  private outcomeText(ev: DioramaEvent, outcome: EventOutcome, cash: number): string {
+    const pays = outcome.cashSeconds || outcome.boosts?.length;
+    return pays ? `${ev.name}: ${describeOutcome(outcome, () => formatMoney(cash))}! ${outcome.line}` : outcome.line;
+  }
+
+  /** Collect an instant event. Returns null if the id is not an instant event. */
+  resolveInstantEvent(id: string, now = Date.now()): EventResult | null {
+    const ev = DIORAMA_EVENT_MAP.get(id);
+    if (!ev || ev.type !== 'instant') return null;
+    const cash = this.applyOutcome(ev, ev.outcome, now);
+    this.toast(this.outcomeText(ev, ev.outcome, cash), 'good');
+    this.sfx('event');
+    this.notify();
+    this.save();
+    return { cash, success: true };
+  }
+
+  /** Answer a dilemma. `rng` is only rolled for the risky choice, which succeeds when it is below the event chance. */
+  resolveDilemma(
+    id: string,
+    choice: 'safe' | 'risk',
+    rng: () => number = Math.random,
+    now = Date.now()
+  ): EventResult | null {
+    const ev = DIORAMA_EVENT_MAP.get(id);
+    if (!ev || ev.type !== 'dilemma') return null;
+    const success = choice === 'safe' || rng() < ev.risk.chance;
+    const outcome = choice === 'safe' ? ev.safe.outcome : success ? ev.risk.success : ev.risk.failure;
+    const cash = this.applyOutcome(ev, outcome, now);
+    this.toast(this.outcomeText(ev, outcome, cash), !success ? 'error' : choice === 'risk' ? 'milestone' : 'good');
+    this.sfx(!success ? 'fail' : choice === 'risk' ? 'jackpot' : 'event');
+    this.notify();
+    this.save();
+    return { cash, success };
+  }
+
+  buyInfo(i: number, mode: BuyMode = this.state.buyMode): BuyInfo {
+    const def = BUSINESSES[i];
+    const owned = this.state.businesses[i].owned;
+    const cash = this.state.cash;
+    if (mode === 'max') {
+      const qty = maxAffordable(def.baseCost, def.coef, owned, cash);
+      if (qty <= 0) return { qty: 1, cost: bulkCost(def.baseCost, def.coef, owned, 1), affordable: false };
+      return { qty, cost: bulkCost(def.baseCost, def.coef, owned, qty), affordable: true };
+    }
+    const cost = bulkCost(def.baseCost, def.coef, owned, mode);
+    return { qty: mode, cost, affordable: Number.isFinite(cost) && cost <= cash };
+  }
+
+  buyBusiness(i: number): void {
+    const info = this.buyInfo(i);
+    const s = this.state;
+    if (!info.affordable || info.qty <= 0) {
+      this.sfx('error');
+      return;
+    }
+    const b = s.businesses[i];
+    const before = b.owned;
+    const minBefore = minOwned(s);
+    s.cash = Math.max(0, s.cash - info.cost);
+    b.owned += info.qty;
+    for (const m of this.missions.slots) {
+      if (m.type === 'buy_business' && m.bizId === i) m.progress = Math.min(m.target, Math.max(m.progress, b.owned));
+    }
+    this.sfx('buy');
+    if (before === 0) this.toast(`${BUSINESSES[i].name} sbloccato!`, 'good');
+
+    for (const m of BUSINESS_MILESTONES) {
+      if (before < m.threshold && b.owned >= m.threshold) {
+        const text = `${BUSINESSES[i].short} ${m.threshold}: ${milestoneLabel(m)}!`;
+        this.events.emit({ type: 'milestone', biz: i, text });
+        this.toast(text, 'milestone');
+        this.sfx('milestone');
+      }
+    }
+    const minAfter = minOwned(s);
+    for (const m of ALL_MILESTONES) {
+      if (minBefore < m.threshold && minAfter >= m.threshold) {
+        const text = `Tutti i Business ${m.threshold}: ${milestoneLabel(m)} globale!`;
+        this.events.emit({ type: 'milestone', biz: null, text });
+        this.toast(text, 'milestone');
+        this.sfx('milestone');
+      }
+    }
+    this.notify();
+    this.checkStory(false);
+  }
+
+  // ---------------- managers ----------------
+  canHire(id: number): boolean {
+    const m = MANAGERS[id];
+    return !this.state.businesses[m.businessId].manager && this.state.cash >= m.cost;
+  }
+
+  hireManager(id: number): void {
+    const m = MANAGERS[id];
+    const b = this.state.businesses[m.businessId];
+    if (b.manager) return;
+    if (this.state.cash < m.cost) {
+      this.sfx('error');
+      return;
+    }
+    this.state.cash -= m.cost;
+    b.manager = true;
+    b.running = false;
+    this.state.managersHiredEver += 1;
+    this.trackMission('hire_manager');
+    this.sfx('hire');
+    this.toast(`${m.name} assunto!`, 'good');
+    this.notify();
+    this.checkStory(false);
+    this.save();
+  }
+
+  affordableManagers(): number {
+    return MANAGERS.filter((m) => this.canHire(m.id)).length;
+  }
+
+  // ---------------- upgrades ----------------
+  buyCashUpgrade(id: string): void {
+    const u = CASH_UPGRADE_MAP.get(id);
+    const s = this.state;
+    if (!u || s.cashUpgrades.includes(id)) return;
+    if (s.cash < u.cost) {
+      this.sfx('error');
+      return;
+    }
+    s.cash -= u.cost;
+    s.cashUpgrades.push(id);
+    this.trackMission('buy_upgrade');
+    this.sfx('buy');
+    this.toast(`Upgrade: ${u.name} (${u.desc})`, 'good');
+    this.notify();
+    this.save();
+  }
+
+  buyAngelUpgrade(id: string): void {
+    const u = ANGEL_UPGRADE_MAP.get(id);
+    const s = this.state;
+    if (!u || s.angelUpgrades.includes(id)) return;
+    if (s.angels < u.cost) {
+      this.sfx('error');
+      return;
+    }
+    s.angels -= u.cost;
+    s.angelUpgrades.push(id);
+    this.trackMission('buy_upgrade');
+    this.sfx('prestige');
+    this.toast(`Upgrade Angeli: ${u.name}`, 'angel');
+    this.notify();
+    this.save();
+  }
+
+  affordableUpgrades(): number {
+    const s = this.state;
+    const cash = CASH_UPGRADES.filter((u) => !s.cashUpgrades.includes(u.id) && s.cash >= u.cost).length;
+    const angel = ANGEL_UPGRADES.filter((u) => !s.angelUpgrades.includes(u.id) && s.angels >= u.cost).length;
+    return cash + angel;
+  }
+
+  // ---------------- prestige ----------------
+  claimable(): number {
+    return claimableAngels(this.state.totalEarnings, this.state.angelsClaimed);
+  }
+
+  prestige(): void {
+    const s = this.state;
+    const gain = this.claimable();
+    if (gain <= 0) {
+      this.sfx('error');
+      return;
+    }
+    s.angels += gain;
+    s.angelsClaimed += gain;
+    s.prestiges += 1;
+    s.cash = 0;
+    s.sessionEarnings = 0;
+    s.businesses = freshBusinesses();
+    s.cashUpgrades = [];
+    // Unfinished goals sized for the old empire are out of reach now; completed missions stay claimable.
+    const { slots } = this.missions;
+    slots.forEach((m, i) => {
+      if (!missionDone(m) && (m.type === 'buy_business' || m.type === 'earn_cash')) {
+        slots[i] = createMission(s, i, slots[1 - i], this.rng);
+      }
+    });
+    this.sfx('prestige');
+    this.events.emit({ type: 'prestige', angels: gain });
+    this.toast(`+${gain.toLocaleString('it-IT')} Angeli Investitori!`, 'angel');
+    this.notify();
+    this.checkStory(false);
+    this.save();
+  }
+
+  // ---------------- settings & persistence ----------------
+  setBuyMode(mode: BuyMode): void {
+    this.state.buyMode = mode;
+    this.sfx('click');
+    this.notify();
+  }
+
+  toggleSound(): void {
+    const s = this.state.settings;
+    s.sound = !s.sound;
+    setSoundEnabled(s.sound);
+    if (s.sound) playSfx('click');
+    this.notify();
+    this.save();
+  }
+
+  toggleCrt(): void {
+    this.state.settings.crt = !this.state.settings.crt;
+    this.sfx('click');
+    this.notify();
+    this.save();
+  }
+
+  save(): boolean {
+    this.state.lastSaved = Date.now();
+    return saveToStorage(this.state);
+  }
+
+  exportString(): string {
+    this.save();
+    return exportSave(this.state);
+  }
+
+  importString(encoded: string): void {
+    const next = importSave(encoded); // throws on invalid
+    next.lastSaved = Date.now();
+    this.state = next;
+    this.offline = null;
+    setSoundEnabled(next.settings.sound);
+    this.save();
+    this.notify();
+    this.checkStory(true);
+  }
+
+  hardReset(): void {
+    const settings = { ...this.state.settings };
+    clearStorage();
+    this.state = createInitialState();
+    this.state.settings = settings;
+    this.offline = null;
+    this.save();
+    this.notify();
+    this.checkStory(true);
+  }
+}
+
+export const store = new GameStore();
+
+/** Re-render the calling component whenever the store notifies. */
+export function useGame(): GameStore {
+  useSyncExternalStore(store.subscribe, store.getVersion, store.getVersion);
+  return store;
+}
