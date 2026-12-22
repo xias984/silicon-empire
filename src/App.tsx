@@ -45,6 +45,7 @@ export function App() {
   );
 
   const openStory = useCallback(() => changeTab('story'), [changeTab]);
+  const openPrestige = useCallback(() => changeTab('prestige'), [changeTab]);
 
   const s = game.state;
   const claimable = game.claimable();
@@ -61,7 +62,7 @@ export function App() {
 
   return (
     <div className={`app ${s.settings.crt ? 'crt-on' : ''}`}>
-      <TopBar game={game} onSettings={() => setSettingsOpen(true)} />
+      <TopBar game={game} onSettings={() => setSettingsOpen(true)} onGoPrestige={openPrestige} />
       <main className="content">
         {tab === 'empire' && <EmpireTab game={game} onOpenStory={openStory} />}
         {tab === 'managers' && <ManagersTab game={game} />}

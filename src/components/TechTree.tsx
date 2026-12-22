@@ -1,4 +1,4 @@
-import { CSSProperties, useEffect, useRef, useState } from 'react';
+import { CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   TECH_BRANCHES,
   TECH_BRANCH_MAP,
@@ -74,6 +74,11 @@ export function TechTree({ game }: { game: GameStore }) {
   const cash = s.cash;
   const viewport = useRef<HTMLDivElement>(null);
   const [selId, setSelId] = useState<string | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  /** Page scroll to restore on close: the page gets shorter while the tree is out of the flow. */
+  const pageScroll = useRef(0);
 
   const storyEra = getEraFromStory(s.chapters ?? []);
   const states = new Map(TECH_NODES.map((n) => [n.id, techNodeState(n, owned, cash)]));
@@ -98,7 +103,51 @@ export function TechTree({ game }: { game: GameStore }) {
     vp.scrollTop = 0;
   }, []);
 
-  const focusBranch = (branchId: string) => {
+  const toggleFullscreen = useCallback(
+    (open: boolean) => {
+      if (open) pageScroll.current = window.scrollY;
+      setFullscreen(open);
+      game.sfx('click');
+    },
+    [game]
+  );
+
+  // The viewport changes size with the mode: keep the selected node centered.
+  const wasFullscreen = useRef(false);
+  useLayoutEffect(() => {
+    if (fullscreen === wasFullscreen.current) return;
+    wasFullscreen.current = fullscreen;
+    scrollToNode(selected, false);
+    if (!fullscreen) window.scrollTo({ top: pageScroll.current });
+  });
+
+  // Fullscreen: ESC closes and focus stays inside.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!fullscreen || !root) return;
+    toggleRef.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      // A dialog on top (story) owns the keyboard. Capture phase: we run before it can close itself.
+      if (document.querySelector('.modal-backdrop')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        toggleFullscreen(false);
+      } else if (e.key === 'Tab') {
+        const buttons = root.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+        const first = buttons[0];
+        const last = buttons[buttons.length - 1];
+        const at = document.activeElement;
+        if (!root.contains(at) || at === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [fullscreen, toggleFullscreen]);
+
+  const focusBranch =(branchId: string) => {
     const n = frontierNode(owned, cash, branchId);
     setSelId(n.id);
     scrollToNode(n, true);
@@ -117,36 +166,63 @@ export function TechTree({ game }: { game: GameStore }) {
     .sort((a, b) => EDGE_RANK[a.state] - EDGE_RANK[b.state]);
 
   return (
-    <div className="tt-wrap">
-      <div className="tt-branches">
-        {TECH_BRANCHES.map((b) => {
-          const nodes = TECH_NODES.filter((n) => n.branch === b.id);
-          const done = nodes.filter((n) => states.get(n.id) === 'unlocked').length;
-          const aff = nodes.some((n) => states.get(n.id) === 'affordable');
-          const era = getEra(b.era);
-          return (
-            <button
-              key={b.id}
-              className={`tt-branch-chip ${aff ? 'has-aff' : ''}`}
-              style={{ '--c': b.color } as CSSProperties}
-              onClick={() => focusBranch(b.id)}
-              aria-label={`${b.name}: ${done} su ${nodes.length} sbloccati · Era ${era.roman} ${era.name}`}
-            >
-              <span
-                className={`tt-era-tag ${storyEra >= era.id ? 'reached' : ''}`}
-                title={`Era ${era.roman} · ${era.name}`}
-                aria-hidden
+    <div
+      ref={rootRef}
+      className={`tt-wrap ${fullscreen ? 'fullscreen' : ''}`}
+      {...(fullscreen ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Albero Tech a schermo intero' } : {})}
+    >
+      <div className="tt-head">
+        <div className="tt-toolbar">
+          <span className="tt-toolbar-title">
+            <PixelIcon grid={TECH_ROOT_ICON} size={16} />
+            ALBERO TECH
+          </span>
+          {fullscreen && (
+            <span className="tt-fs-cash">
+              <span className="amber">{formatMoney(cash)}</span>
+              <span className="green">{formatMoney(game.stats.totalPerSec)}/sec</span>
+            </span>
+          )}
+          <button
+            ref={toggleRef}
+            type="button"
+            className={`dio-ctl tt-toggle ${fullscreen ? 'close' : 'expand'}`}
+            onClick={() => toggleFullscreen(!fullscreen)}
+            aria-label={fullscreen ? 'Chiudi lo schermo intero' : "Espandi l'Albero Tech a schermo intero"}
+          >
+            {fullscreen ? '✕ CHIUDI' : '⛶ ESPANDI'}
+          </button>
+        </div>
+        <div className="tt-branches">
+          {TECH_BRANCHES.map((b) => {
+            const nodes = TECH_NODES.filter((n) => n.branch === b.id);
+            const done = nodes.filter((n) => states.get(n.id) === 'unlocked').length;
+            const aff = nodes.some((n) => states.get(n.id) === 'affordable');
+            const era = getEra(b.era);
+            return (
+              <button
+                key={b.id}
+                className={`tt-branch-chip ${aff ? 'has-aff' : ''}`}
+                style={{ '--c': b.color } as CSSProperties}
+                onClick={() => focusBranch(b.id)}
+                aria-label={`${b.name}: ${done} su ${nodes.length} sbloccati · Era ${era.roman} ${era.name}`}
               >
-                {era.roman}
-              </span>
-              <PixelIcon grid={b.icon} size={16} />
-              <span className="tt-branch-name">{b.short}</span>
-              <span className="tt-branch-count">
-                {done}/{nodes.length}
-              </span>
-            </button>
-          );
-        })}
+                <span
+                  className={`tt-era-tag ${storyEra >= era.id ? 'reached' : ''}`}
+                  title={`Era ${era.roman} · ${era.name}`}
+                  aria-hidden
+                >
+                  {era.roman}
+                </span>
+                <PixelIcon grid={b.icon} size={16} />
+                <span className="tt-branch-name">{b.short}</span>
+                <span className="tt-branch-count">
+                  {done}/{nodes.length}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="tt-viewport pixel-box" ref={viewport}>

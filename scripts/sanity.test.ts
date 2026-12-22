@@ -688,6 +688,86 @@ ok(formatMoney(4.5) === '$4.50' && formatMoney(0) === '$0', 'format small');
   }
 }
 
+// ---------- Compra Tutto / Assumi Tutti ----------
+{
+  const setup = (type: MissionType) => {
+    const g = new GameStore();
+    g.state = createInitialState();
+    g.state.settings.sound = false;
+    const slot = (t: MissionType): Mission => ({ id: t, type: t, target: 1000, progress: 0, reward: 'cash' });
+    g.state.missions = { slots: [slot(type), slot('claim_event')], completedCount: 0 };
+    g.state.chapters = CHAPTERS.map((c) => c.id); // no story toasts or sounds
+    g.notify();
+    const toasts: string[] = [];
+    const sounds: string[] = [];
+    g.events.on((e) => {
+      if (e.type === 'toast') toasts.push(e.text);
+    });
+    g.sfx = (name) => void sounds.push(name);
+    return { g, toasts, sounds, progress: () => g.missions.slots[0].progress };
+  };
+  const total = (xs: { cost: number }[]) => xs.reduce((a, x) => a + x.cost, 0);
+
+  // Upgrades
+  {
+    const sorted = [...CASH_UPGRADES].sort((a, b) => a.cost - b.cost);
+    const none = setup('buy_upgrade');
+    none.g.state.cash = sorted[0].cost - 1;
+    none.g.state.angels = 1e12;
+    ok(
+      none.g.buyAllAffordableUpgrades() === 0 && none.g.state.cash === sorted[0].cost - 1 && none.g.state.cashUpgrades.length === 0,
+      'buy all: nothing affordable buys nothing'
+    );
+    ok(none.toasts.length === 0 && none.sounds.length === 0 && none.progress() === 0, 'buy all: a no-op is silent');
+
+    const some = setup('buy_upgrade');
+    const spare = sorted[3].cost - 1;
+    some.g.state.cash = total(sorted.slice(0, 3)) + spare;
+    some.g.state.angels = 1e12;
+    ok(some.g.buyableCashUpgrades().length === 3, 'buy all: the button counts what the cash can really pay for');
+    ok(some.g.buyAllAffordableUpgrades() === 3, 'buy all: returns the number bought');
+    ok(some.g.state.cashUpgrades.join() === sorted.slice(0, 3).map((u) => u.id).join(), 'buy all: cheapest first');
+    ok(Math.abs(some.g.state.cash - spare) < 1e-6 * spare, 'buy all: pays the exact total');
+    ok(some.g.state.angels === 1e12 && some.g.state.angelUpgrades.length === 0, 'buy all: never touches angels');
+    ok(some.progress() === 3, 'buy all: every upgrade counts for missions');
+    ok(some.toasts.join() === 'Acquistati 3 upgrade!' && some.sounds.join() === 'buy', 'buy all: one toast, one sound');
+    ok(some.g.buyAllAffordableUpgrades() === 0, 'buy all: a second click buys nothing');
+
+    const all = setup('buy_upgrade');
+    all.g.state.cash = Number.MAX_VALUE;
+    all.g.state.cashUpgrades = [sorted[1].id];
+    ok(
+      all.g.buyAllAffordableUpgrades() === CASH_UPGRADES.length - 1 && new Set(all.g.state.cashUpgrades).size === CASH_UPGRADES.length,
+      'buy all: skips owned upgrades, no duplicates'
+    );
+  }
+
+  // Managers
+  {
+    const sorted = [...MANAGERS].sort((a, b) => a.cost - b.cost);
+    const hired = (g: GameStore) => sorted.filter((m) => g.state.businesses[m.businessId].manager).map((m) => m.id);
+    const none = setup('hire_manager');
+    none.g.state.cash = sorted[0].cost - 1;
+    ok(
+      none.g.hireAllAffordableManagers() === 0 && none.g.state.cash === sorted[0].cost - 1 && hired(none.g).length === 0,
+      'hire all: nothing affordable hires nobody'
+    );
+    ok(none.toasts.length === 0 && none.sounds.length === 0 && none.progress() === 0, 'hire all: a no-op is silent');
+
+    const some = setup('hire_manager');
+    some.g.state.businesses[sorted[0].businessId].manager = true;
+    some.g.state.businesses[sorted[1].businessId].running = true;
+    const spare = sorted[4].cost - 1;
+    some.g.state.cash = total(sorted.slice(1, 4)) + spare;
+    ok(some.g.hireAllAffordableManagers() === 3, 'hire all: returns the number hired');
+    ok(hired(some.g).join() === sorted.slice(0, 4).map((m) => m.id).join(), 'hire all: cheapest first, skips hired managers');
+    ok(Math.abs(some.g.state.cash - spare) < 1e-6 * spare, 'hire all: pays the exact total');
+    ok(!some.g.state.businesses[sorted[1].businessId].running, 'hire all: a manual cycle is handed to the manager');
+    ok(some.progress() === 3 && some.g.state.managersHiredEver === 3, 'hire all: every hire counts for missions and stats');
+    ok(some.toasts.join() === 'Assunti 3 manager!' && some.sounds.join() === 'hire', 'hire all: one toast, one sound');
+  }
+}
+
 if (fail) {
   console.error(`${fail} failing checks`);
   process.exit(1);

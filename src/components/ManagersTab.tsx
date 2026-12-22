@@ -12,10 +12,22 @@ export function ManagersTab({ game }: { game: GameStore }) {
     return ha - hb || a.cost - b.cost;
   });
 
+  const bulkCount = game.hireableManagers().length;
+
   return (
     <section className="tab-page">
       <h2 className="section-title">MANAGER</h2>
       <p className="hint">Assumi un Manager per far girare un business in automatico. Per sempre. (O almeno fino al prossimo Prestigio.)</p>
+      {bulkCount > 0 && (
+        <button
+          type="button"
+          className="arcade-btn amber bulk-btn"
+          onClick={() => game.hireAllAffordableManagers()}
+          aria-label={`Assumi tutti: ${bulkCount} manager`}
+        >
+          ⚡ ASSUMI TUTTI ({bulkCount})
+        </button>
+      )}
       <div className="list-grid">
         {sorted.map((m) => {
           const hired = s.businesses[m.businessId].manager;

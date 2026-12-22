@@ -26,7 +26,8 @@ export function UpgradesTab({ game }: { game: GameStore }) {
   const bought = list.length - available.length;
   const cashAff = CASH_UPGRADES.filter((u) => !s.cashUpgrades.includes(u.id) && s.cash >= u.cost).length;
   const angelAff = ANGEL_UPGRADES.filter((u) => !s.angelUpgrades.includes(u.id) && s.angels >= u.cost).length;
-  const treeAff = countAffordableTech(s.cashUpgrades, s.cash);
+  const bulkCount = game.buyableCashUpgrades().length;
+  const treeAff =countAffordableTech(s.cashUpgrades, s.cash);
 
   const buy = (u: UpgradeDef) => {
     if (mode === 'cash') game.buyCashUpgrade(u.id);
@@ -70,6 +71,17 @@ export function UpgradesTab({ game }: { game: GameStore }) {
             ? 'Moltiplicatori x3 per i singoli business e boost globali. Si azzerano con il Prestigio.'
             : `Spendi Angeli per bonus permanenti. Attenzione: ogni Angelo speso riduce il bonus (+${formatPercent(game.stats.angelEff)} per Angelo).`}
       </p>
+
+      {mode === 'cash' && bulkCount > 0 && (
+        <button
+          type="button"
+          className="arcade-btn amber bulk-btn"
+          onClick={() => game.buyAllAffordableUpgrades()}
+          aria-label={`Compra tutto: ${bulkCount} upgrade`}
+        >
+          ⚡ COMPRA TUTTO ({bulkCount})
+        </button>
+      )}
 
       {view === 'tree' && <TechTree game={game} />}
 

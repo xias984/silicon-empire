@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { BUSINESSES } from '../data/businesses';
-import { MANAGERS } from '../data/managers';
+import { ManagerDef, MANAGERS } from '../data/managers';
 import { ALL_MILESTONES, BUSINESS_MILESTONES, milestoneLabel } from '../data/milestones';
-import { ANGEL_UPGRADES, ANGEL_UPGRADE_MAP, CASH_UPGRADES, CASH_UPGRADE_MAP } from '../data/upgrades';
+import { ANGEL_UPGRADES, ANGEL_UPGRADE_MAP, CASH_UPGRADES, CASH_UPGRADE_MAP, UpgradeDef } from '../data/upgrades';
 import { CHAPTERS } from '../data/story';
 import { describeOutcome, DIORAMA_EVENT_MAP } from '../data/dioramaEvents';
 import type { BoostSpec, DioramaEvent, EventOutcome } from '../data/dioramaEvents';
@@ -52,6 +52,17 @@ export interface MissionResult {
   reward: MissionReward;
   /** 0 for boost rewards. */
   cash: number;
+}
+
+/** What one "buy all" click can pay for: cheapest first, until the cash runs out. */
+function cheapestWithin<T extends { cost: number }>(items: T[], cash: number): T[] {
+  const picked: T[] = [];
+  for (const item of [...items].sort((a, b) => a.cost - b.cost)) {
+    if (cash < item.cost) break;
+    cash -= item.cost;
+    picked.push(item);
+  }
+  return picked;
 }
 
 export class GameStore {
@@ -464,6 +475,34 @@ export class GameStore {
     this.save();
   }
 
+  /** Managers that hireAllAffordableManagers() would hire right now. */
+  hireableManagers(): ManagerDef[] {
+    const s = this.state;
+    return cheapestWithin(MANAGERS.filter((m) => !s.businesses[m.businessId].manager), s.cash);
+  }
+
+  /** Hire every manager the cash can pay for, cheapest first. Returns how many were hired. */
+  hireAllAffordableManagers(): number {
+    const s = this.state;
+    const hires = this.hireableManagers();
+    const n = hires.length;
+    if (n === 0) return 0;
+    for (const m of hires) {
+      const b = s.businesses[m.businessId];
+      s.cash -= m.cost;
+      b.manager = true;
+      b.running = false;
+      s.managersHiredEver += 1;
+      this.trackMission('hire_manager');
+    }
+    this.sfx('hire');
+    this.toast(n === 1 ? `${hires[0].name} assunto!` : `Assunti ${n} manager!`, 'good');
+    this.notify();
+    this.checkStory(false);
+    this.save();
+    return n;
+  }
+
   affordableManagers(): number {
     return MANAGERS.filter((m) => this.canHire(m.id)).length;
   }
@@ -484,6 +523,30 @@ export class GameStore {
     this.toast(`Upgrade: ${u.name} (${u.desc})`, 'good');
     this.notify();
     this.save();
+  }
+
+  /** Cash upgrades that buyAllAffordableUpgrades() would buy right now. */
+  buyableCashUpgrades(): UpgradeDef[] {
+    const s = this.state;
+    return cheapestWithin(CASH_UPGRADES.filter((u) => !s.cashUpgrades.includes(u.id)), s.cash);
+  }
+
+  /** Buy every Cash upgrade the cash can pay for, cheapest first. Never spends Angels. Returns how many were bought. */
+  buyAllAffordableUpgrades(): number {
+    const s = this.state;
+    const buys = this.buyableCashUpgrades();
+    const n = buys.length;
+    if (n === 0) return 0;
+    for (const u of buys) {
+      s.cash -= u.cost;
+      s.cashUpgrades.push(u.id);
+      this.trackMission('buy_upgrade');
+    }
+    this.sfx('buy');
+    this.toast(n === 1 ? `Upgrade: ${buys[0].name} (${buys[0].desc})` : `Acquistati ${n} upgrade!`, 'good');
+    this.notify();
+    this.save();
+    return n;
   }
 
   buyAngelUpgrade(id: string): void {

@@ -9,7 +9,13 @@ import { PixelIcon } from './PixelIcon';
 
 const MODES: BuyMode[] = [1, 10, 100, 'max'];
 
-export function TopBar({ game, onSettings }: { game: GameStore; onSettings: () => void }) {
+interface Props {
+  game: GameStore;
+  onSettings: () => void;
+  onGoPrestige: () => void;
+}
+
+export function TopBar({ game, onSettings, onGoPrestige }: Props) {
   const headerRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const el = headerRef.current;
@@ -24,6 +30,9 @@ export function TopBar({ game, onSettings }: { game: GameStore; onSettings: () =
   }, []);
   const s = game.state;
   const stage = stageForEarnings(s.totalEarnings);
+  const claimable = game.claimable();
+  const active = formatNumber(s.angels, 0);
+  const pending = formatNumber(claimable, 0);
   return (
     <header ref={headerRef} className="topbar">
       <div className="topbar-inner">
@@ -43,11 +52,22 @@ export function TopBar({ game, onSettings }: { game: GameStore; onSettings: () =
             <span className="cash" aria-live="polite">{formatMoney(s.cash)}</span>
             <span className="persec">{formatMoney(game.stats.totalPerSec)}/sec</span>
           </div>
-          <div className="angel-box" title="Angeli Investitori attivi">
+          <button
+            type="button"
+            className="angel-box"
+            onClick={onGoPrestige}
+            aria-label="Vai a Prestigio"
+            title={`Angeli Investitori attivi: ${active}${claimable > 0 ? ` · ${pending} pronti con il Prestigio` : ''}`}
+          >
             <AngelIcon size={22} />
-            <span className="angel-count">{formatNumber(s.angels, 0)}</span>
-            <span className="angel-pct">+{formatPercent(s.angels * game.stats.angelEff)}</span>
-          </div>
+            <span className="angel-info">
+              <span className="angel-row">
+                <span className="angel-count">{active}</span>
+                <span className="angel-pct">+{formatPercent(s.angels * game.stats.angelEff)}</span>
+              </span>
+              {claimable > 0 && <span className="angel-pending">(+{pending} pronti)</span>}
+            </span>
+          </button>
         </div>
 
         <div className="buy-modes" role="radiogroup" aria-label="Quantità di acquisto">
