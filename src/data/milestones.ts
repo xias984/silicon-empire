@@ -19,7 +19,7 @@ export const BUSINESS_MILESTONES: MilestoneDef[] = [
   { threshold: 500, kind: 'speed', mult: 2 },
 ];
 
-/** "Tutti i Business" milestones: reached when ALL businesses own >= threshold. */
+/** "Tutti i Business" milestones: reached when all ten businesses of Eras I-VI own >= threshold (see CORE_BUSINESS_COUNT). */
 export const ALL_MILESTONES: MilestoneDef[] = [
   { threshold: 25, kind: 'speed', mult: 2 },
   { threshold: 50, kind: 'profit', mult: 3 },

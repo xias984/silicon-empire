@@ -1,5 +1,5 @@
 import { stageForEarnings } from '../data/protagonist';
-import { formatDuration, formatMoney } from '../engine/format';
+import { formatDuration, formatMoney, formatNumber } from '../engine/format';
 import { GameStore } from '../engine/store';
 import type { OfflineReport } from '../engine/types';
 import { MarcoPortrait } from '../sprites/Portraits';
@@ -15,6 +15,11 @@ export function OfflineModal({ game, report, onClose }: { game: GameStore; repor
           <p>Sei stato via per <strong className="cyan">{formatDuration(report.seconds)}</strong>.</p>
           <p>I tuoi Manager non hanno dormito (né mangiato, né chiesto ferie). Hanno incassato:</p>
           <p className="offline-amount">{formatMoney(report.earned)}</p>
+          {report.research >= 1 && (
+            <p>
+              Più <strong className="cyan">{formatNumber(Math.floor(report.research), 0)} RP</strong> di ricerca notturna.
+            </p>
+          )}
         </div>
       </div>
       <div className="modal-actions">

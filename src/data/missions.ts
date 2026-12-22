@@ -5,7 +5,8 @@ import type { DerivedStats, GameState, Mission, MissionReward, MissionsState, Mi
 import { BUSINESSES } from './businesses';
 import type { BoostSpec } from './dioramaEvents';
 import { MANAGERS } from './managers';
-import { ANGEL_UPGRADES, CASH_UPGRADES } from './upgrades';
+import { businessBaseCost } from './metaTree';
+import { ANGEL_UPGRADES, canAffordUpgrade, CASH_UPGRADES } from './upgrades';
 
 type Rng = () => number;
 
@@ -49,9 +50,10 @@ function businessGoals(s: GameState, budget: number): { bizId: number; target: n
   return BUSINESSES.slice(0, lastOwned + 2).flatMap((def, bizId) => {
     const { owned } = s.businesses[bizId];
     const next = (Math.floor(owned / 5) + 1) * 5;
+    const base = businessBaseCost(bizId, s.metaUpgrades);
     const targets = new Set([next, next + 5, nextMilestone(owned).milestone?.threshold ?? next]);
     return Array.from(targets)
-      .filter((target) => bulkCost(def.baseCost, def.coef, owned, target - owned) <= budget)
+      .filter((target) => bulkCost(base, def.coef, owned, target - owned) <= budget)
       .map((target) => ({ bizId, target }));
   });
 }
@@ -62,14 +64,15 @@ function businessGoals(s: GameState, budget: number): { bizId: number; target: n
  */
 export function createMission(s: GameState, slot: number, other: Mission | null, rng: Rng, avoid?: MissionType): Mission {
   // Timed boosts would inflate targets that outlive them.
-  const { totalPerSec } = computeStats({ ...s, activeBoosts: [] });
+  const { totalPerSec, researchPerSec } = computeStats({ ...s, activeBoosts: [] });
   const budget = Math.max(REACH_FLOOR, s.cash + totalPerSec * REACH_SECONDS);
+  const researchBudget = s.research + researchPerSec * REACH_SECONDS;
   const goals = businessGoals(s, budget);
 
   const types: MissionType[] = ['diorama_taps', 'claim_event', 'earn_cash'];
   if (goals.length > 0) types.push('buy_business');
   if (
-    CASH_UPGRADES.some((u) => !s.cashUpgrades.includes(u.id) && u.cost <= budget) ||
+    CASH_UPGRADES.some((u) => !s.cashUpgrades.includes(u.id) && canAffordUpgrade(u, budget, researchBudget)) ||
     ANGEL_UPGRADES.some((u) => !s.angelUpgrades.includes(u.id) && u.cost <= s.angels)
   ) {
     types.push('buy_upgrade');

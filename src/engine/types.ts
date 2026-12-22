@@ -64,6 +64,7 @@ export interface GameState {
   angels: number;
   /** Total angels ever claimed (includes spent ones). */
   angelsClaimed: number;
+  /** Prestiges done so far; the cosmic chapters (Eras VII-IX) require a minimum. */
   prestiges: number;
   businesses: BusinessState[];
   cashUpgrades: string[];
@@ -84,6 +85,18 @@ export interface GameState {
   activeBoosts: ActiveBoost[];
   /** Missing in saves made before Missioni Lampo; sanitizeState fills it with two fresh missions. */
   missions?: MissionsState;
+  /** Punti Ricerca (RP) available now. Reset by a Prestige, minus what the Meta-Albero preserves. */
+  research: number;
+  /** RP ever produced, across every prestige. */
+  totalResearch: number;
+  /** Unspent Frammenti di Singolarità (✦). Never reset by a Prestige. */
+  shards: number;
+  /** Shards ever earned (includes spent ones). */
+  totalShards: number;
+  /** Permanent Meta-Albero node ids. Never reset by a Prestige. */
+  metaUpgrades: string[];
+  /** Auto-buyer switch; only has an effect once the Auto-Buyer meta-node is unlocked. */
+  autoBuyEnabled: boolean;
 }
 
 export interface BusinessStats {
@@ -95,6 +108,8 @@ export interface BusinessStats {
   perSec: number;
   profitMult: number;
   speedMult: number;
+  /** RP per completed cycle. */
+  research: number;
 }
 
 export interface DerivedStats {
@@ -104,9 +119,14 @@ export interface DerivedStats {
   angelMult: number;
   storyMult: number;
   totalPerSec: number;
+  researchMult: number;
+  /** RP per second from managed businesses. */
+  researchPerSec: number;
 }
 
 export interface OfflineReport {
   seconds: number;
   earned: number;
+  /** RP produced while away. */
+  research: number;
 }

@@ -2,14 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { BOOST_META } from '../data/dioramaEvents';
 import type { DilemmaEvent } from '../data/dioramaEvents';
-import { ERAS, FINAL_ERA_TAGLINE, getEraFromStory, getNextEraInfo } from '../data/eras';
+import { ERA_COUNT, ERAS, FINAL_ERA_TAGLINE, getEraFromStory, getNextEraInfo } from '../data/eras';
+import { prestigeGateLabel } from '../data/story';
 import { TAU, blink, clamp, disc, glow, hash, px, rect, sprite } from '../diorama/pixels';
 import type { Ctx } from '../diorama/pixels';
 import { buildSceneCache, drawScene } from '../diorama/scenes';
 import type { SceneCache } from '../diorama/scenes';
 import { EVENT_LIFETIME, eventScheduler } from '../engine/eventScheduler';
 import type { PendingEvent } from '../engine/eventScheduler';
-import { formatMoney } from '../engine/format';
+import { formatMoney, formatNumber } from '../engine/format';
 import { liveBoosts } from '../engine/stats';
 import type { GameStore } from '../engine/store';
 import type { GameState } from '../engine/types';
@@ -62,9 +63,9 @@ function writeLS(key: string, value: string): void {
   }
 }
 
-/** Current diorama era (1..6), driven strictly by Marco's story chapters. */
+/** Current diorama era (1..9), driven strictly by Marco's story chapters. */
 function dioramaEra(s: GameState): number {
-  return clamp(getEraFromStory(s.chapters ?? []), 1, 6);
+  return clamp(getEraFromStory(s.chapters ?? []), 1, ERA_COUNT);
 }
 
 /** Largest integer scale that still shows about 130 x 100 logical pixels, so pixels stay square and crisp. */
@@ -484,7 +485,7 @@ export function EmpireDiorama({ game, onOpenStory }: { game: GameStore; onOpenSt
         [{ filter: 'brightness(1.45) saturate(1.3)' }, { filter: 'brightness(1) saturate(1)' }],
         { duration: 180, easing: 'ease-out' }
       );
-      spawnPopup(popRef.current, cssX, cssY, `+${formatMoney(amount)}`);
+      spawnPopup(popRef.current, cssX, cssY, `+${formatMoney(amount)} +${formatNumber(game.tapResearch(), 0)} RP`);
       if (tapsRef.current < HINT_TAPS) {
         tapsRef.current += 1;
         writeLS(LS_TAPS, String(tapsRef.current));
@@ -520,9 +521,12 @@ export function EmpireDiorama({ game, onOpenStory }: { game: GameStore; onOpenSt
 
   const eraDef = ERAS[viewEra - 1];
   const eraLabel = `ERA ${eraDef.roman} · ${eraDef.short}`;
-  const nextCue = next
-    ? `Prossima Era ${next.era.roman}: ${next.chapter.title} · ${next.condition}`
-    : FINAL_ERA_TAGLINE;
+  // The Prestige gate comes first: the badge is cut with an ellipsis on narrow screens.
+  const nextCue = !next
+    ? FINAL_ERA_TAGLINE
+    : next.minPrestiges > 0
+      ? `Prossima Era ${next.era.roman}: ${prestigeGateLabel(next.minPrestiges, game.state.prestiges)} · ${next.chapter.objective} · ${next.chapter.title}`
+      : `Prossima Era ${next.era.roman}: ${next.chapter.title} · ${next.condition}`;
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   /** Controls inside the stage must not count as taps. */
   const isolate = { onPointerDown: stop, onKeyDown: stop };
@@ -605,7 +609,9 @@ export function EmpireDiorama({ game, onOpenStory }: { game: GameStore; onOpenSt
           {eraLabel}
         </div>
       )}
-      <div className={`dio-badge dio-next ${next ? '' : 'final'}`}>{nextCue}</div>
+      <div className={`dio-badge dio-next ${next ? '' : 'final'}`} title={nextCue}>
+        {nextCue}
+      </div>
       <div className="dio-controls">
         <button
           ref={expandRef}

@@ -190,6 +190,66 @@ const dyson: Grid = [
   '................',
 ];
 
+/** Wormhole gate between two golden relays. */
+const wormhole: Grid = [
+  '................',
+  '.w............w.',
+  '.....cccccc.....',
+  '...ccCCCCCCcc...',
+  '..cCCPPPPPPCCc..',
+  '..cCPPkkkkPPCc..',
+  '.cCPPkkwwkkPPCc.',
+  'aaCPkkwyywkkPCaa',
+  'aaCPkkwyywkkPCaa',
+  '.cCPPkkwwkkPPCc.',
+  '..cCPPkkkkPPCc..',
+  '..cCCPPPPPPCCc..',
+  '...ccCCCCCCcc...',
+  '.....cccccc.....',
+  '.w............w.',
+  '................',
+];
+
+/** Matryoshka doll with a star for a heart. */
+const matrioshka: Grid = [
+  '......kkkk......',
+  '....kkppppkk....',
+  '...kpppppppPk...',
+  '...kppccccpPk...',
+  '...kpccwwccPk...',
+  '...kpcwkkwcPk...',
+  '...kppccccpPk...',
+  '...kkppppPPkk...',
+  '..kppkkkkkkpPk..',
+  '.kppkyyyyyykpPk.',
+  '.kpkyyaaaayykPk.',
+  '.kpkyaawwaaykPk.',
+  '.kpkyaawwaaykPk.',
+  '.kppkyaaaaykpPk.',
+  '..kppkkkkkkpPk..',
+  '...kkkkkkkkkk...',
+];
+
+/** Holographic cube holding two pocket universes. */
+const simulation: Grid = [
+  '.......gg.......',
+  '.....ggCCgg.....',
+  '...ggCCCCCCgg...',
+  '.ggCCCCCCCCCCgg.',
+  '.gkggCCCCCCggkg.',
+  '.gkkkggCCggkkkg.',
+  '.gkmkkkggkkkkkg.',
+  '.gkmmkkggkkwkkg.',
+  '.gmkkmkggkwywkg.',
+  '.gkmmkkggkkwkkg.',
+  '.gkkkkkggkkkkkg.',
+  '.ggkkkkggkkkkgg.',
+  '...ggkkggkkgg...',
+  '.....gggggg.....',
+  '.......gg.......',
+  '................',
+];
+
 export const BUSINESS_SPRITES: Grid[] = [
   laptop,
   phone,
@@ -201,6 +261,9 @@ export const BUSINESS_SPRITES: Grid[] = [
   brain,
   satellite,
   dyson,
+  wormhole,
+  matrioshka,
+  simulation,
 ];
 
 export const ANGEL_SPRITE: Grid = [

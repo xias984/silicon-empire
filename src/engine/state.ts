@@ -1,10 +1,13 @@
 import { BUSINESSES } from '../data/businesses';
 import { createMissions, sanitizeMissions } from '../data/missions';
+import { META_NODE_MAP } from '../data/metaTree';
 import { CHAPTERS } from '../data/story';
 import { CASH_UPGRADE_MAP, ANGEL_UPGRADE_MAP } from '../data/upgrades';
+import { migrateAngelsClaimed } from './math';
 import type { ActiveBoost, BusinessState, BuyMode, GameState } from './types';
 
-export const SAVE_VERSION = 1;
+/** 2: long-game economy (new Angel curve), RP and Frammenti di Singolarità. */
+export const SAVE_VERSION = 2;
 
 export function freshBusinesses(): BusinessState[] {
   return BUSINESSES.map((_, i) => ({
@@ -37,6 +40,12 @@ export function createInitialState(now = Date.now(), rng: () => number = Math.ra
     startedAt: now,
     playTime: 0,
     activeBoosts: [],
+    research: 0,
+    totalResearch: 0,
+    shards: 0,
+    totalShards: 0,
+    metaUpgrades: [],
+    autoBuyEnabled: false,
   };
   s.missions = createMissions(s, rng);
   return s;
@@ -58,7 +67,7 @@ const uniqInts = (v: unknown, max: number): number[] =>
     : [];
 
 /** Longest boost a save may carry; guards against clock changes and edited saves. */
-const MAX_BOOST_MS = 60_000;
+const MAX_BOOST_MS = 120_000;
 
 function sanitizeBoosts(v: unknown, now = Date.now()): ActiveBoost[] {
   if (!Array.isArray(v)) return [];
@@ -80,6 +89,7 @@ export function sanitizeState(raw: unknown, rng: () => number = Math.random): Ga
   if (!raw || typeof raw !== 'object') return createInitialState(Date.now(), rng);
   const r = raw as Record<string, unknown>;
   const rb = Array.isArray(r.businesses) ? (r.businesses as unknown[]) : [];
+  // Built from the catalogue, so a save made with fewer businesses gets the new ones at level 0.
   const businesses = BUSINESSES.map((_, i) => {
     const b = (rb[i] && typeof rb[i] === 'object' ? rb[i] : {}) as Record<string, unknown>;
     const owned = Math.floor(num(b.owned, i === 0 ? 1 : 0));
@@ -96,8 +106,12 @@ export function sanitizeState(raw: unknown, rng: () => number = Math.random): Ga
     buyModeRaw === 1 || buyModeRaw === 10 || buyModeRaw === 100 || buyModeRaw === 'max' ? buyModeRaw : 1;
   const chapters = uniqInts(r.chapters, CHAPTERS.length);
   const angels = Math.floor(num(r.angels));
-  // Claimed angels always include the active ones.
-  const angelsClaimed = Math.max(angels, Math.floor(num(r.angelsClaimed)));
+  // Old saves keep every active angel; only the "already claimed" counter moves to the new curve,
+  // so it can be lower than the active angels.
+  const claimedRaw = Math.floor(num(r.angelsClaimed, angels));
+  const angelsClaimed = num(r.version, 1) < 2 ? migrateAngelsClaimed(Math.max(angels, claimedRaw)) : claimedRaw;
+  const research = num(r.research);
+  const shards = Math.floor(num(r.shards));
   const s: GameState = {
     version: SAVE_VERSION,
     cash: num(r.cash),
@@ -119,6 +133,12 @@ export function sanitizeState(raw: unknown, rng: () => number = Math.random): Ga
     startedAt: num(r.startedAt, Date.now()),
     playTime: num(r.playTime),
     activeBoosts: sanitizeBoosts(r.activeBoosts),
+    research,
+    totalResearch: Math.max(research, num(r.totalResearch)),
+    shards,
+    totalShards: Math.max(shards, Math.floor(num(r.totalShards))),
+    metaUpgrades: uniqStrings(r.metaUpgrades, (id) => META_NODE_MAP.has(id)),
+    autoBuyEnabled: bool(r.autoBuyEnabled, false),
   };
   s.missions = sanitizeMissions(r.missions, s, rng);
   return s;

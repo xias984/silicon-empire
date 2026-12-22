@@ -1,6 +1,6 @@
 import { CSSProperties, useEffect } from 'react';
 import { ERAS, FINAL_ERA_TAGLINE, getEraFromStory, getNextEraInfo } from '../data/eras';
-import { CHAPTERS, STORY_BONUS_PER_CHAPTER } from '../data/story';
+import { chapterProgress, CHAPTERS, prestigeGateLabel, STORY_BONUS_PER_CHAPTER } from '../data/story';
 import { PROTAGONIST_NAME, PROTAGONIST_STAGES, stageForEarnings } from '../data/protagonist';
 import { formatMoney, formatPercent } from '../engine/format';
 import { GameStore } from '../engine/store';
@@ -8,12 +8,22 @@ import { ICON_LOCK } from '../sprites/icons';
 import { MarcoPortrait } from '../sprites/Portraits';
 import { PixelIcon } from './PixelIcon';
 
+/** Prestige requirement of a cosmic chapter, with the player's progress towards it. */
+function PrestigeGate({ required, done }: { required: number; done: number }) {
+  const met = done >= required;
+  return (
+    <span className={`prestige-gate ${met ? 'met' : ''}`}>
+      {met ? '✔' : '✦'} RICHIEDE {prestigeGateLabel(required, done).toUpperCase()}
+    </span>
+  );
+}
+
 export function StoryTab({ game, onReplay }: { game: GameStore; onReplay: (id: number) => void }) {
   const s = game.state;
   const stage = stageForEarnings(s.totalEarnings);
   const nextStage = PROTAGONIST_STAGES[stage.id + 1];
   const nextChapter = CHAPTERS.find((c) => !s.chapters.includes(c.id));
-  const np = nextChapter?.progress(s);
+  const np = nextChapter && chapterProgress(nextChapter, s);
 
   // ---------- eras (story-driven) ----------
   const activeEra = getEraFromStory(s.chapters);
@@ -94,6 +104,7 @@ export function StoryTab({ game, onReplay }: { game: GameStore; onReplay: (id: n
           <span className="label small">
             {np.label} · {formatPercent(np.value)}
           </span>
+          {nextChapter.minPrestiges && <PrestigeGate required={nextChapter.minPrestiges} done={s.prestiges} />}
         </div>
       )}
 
@@ -111,6 +122,7 @@ export function StoryTab({ game, onReplay }: { game: GameStore; onReplay: (id: n
             <span className="label small">
               Prossima Era {nextEra.era.roman} · {nextEra.era.name}: {nextEra.chapter.title} — {nextEra.condition}
             </span>
+            {nextEra.minPrestiges > 0 && <PrestigeGate required={nextEra.minPrestiges} done={s.prestiges} />}
           </>
         ) : (
           <span className="label small amber">{FINAL_ERA_TAGLINE}</span>
@@ -148,7 +160,7 @@ export function StoryTab({ game, onReplay }: { game: GameStore; onReplay: (id: n
                 return (
                   <button
                     key={c.id}
-                    className={`chapter pixel-box ${unlocked ? '' : 'locked'}`}
+                    className={`chapter pixel-box ${unlocked ? '' : 'locked'} ${c.minPrestiges ? 'gated' : ''}`}
                     disabled={!unlocked}
                     onClick={() => onReplay(c.id)}
                   >
@@ -170,6 +182,7 @@ export function StoryTab({ game, onReplay }: { game: GameStore; onReplay: (id: n
                         {unlocked ? 'Tocca per rileggere · +5% profitti' : c.objective}
                         {!unlocked && c.id === era.unlockChapter ? ` · apre l\u2019Era ${era.roman}` : ''}
                       </span>
+                      {!unlocked && c.minPrestiges && <PrestigeGate required={c.minPrestiges} done={s.prestiges} />}
                     </span>
                   </button>
                 );

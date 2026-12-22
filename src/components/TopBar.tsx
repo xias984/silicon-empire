@@ -3,7 +3,7 @@ import { stageForEarnings } from '../data/protagonist';
 import { formatMoney, formatNumber, formatPercent } from '../engine/format';
 import { GameStore } from '../engine/store';
 import type { BuyMode } from '../engine/types';
-import { ICON_GEAR } from '../sprites/icons';
+import { ICON_BRAIN, ICON_GEAR } from '../sprites/icons';
 import { AngelIcon, MarcoPortrait } from '../sprites/Portraits';
 import { PixelIcon } from './PixelIcon';
 
@@ -41,6 +41,16 @@ export function TopBar({ game, onSettings, onGoPrestige }: Props) {
           <div className="brand-text">
             <span className="logo">SILICON EMPIRE</span>
             <span className="rank">{stage.name}</span>
+          </div>
+          <div
+            className="rp-pill"
+            title={`Punti Ricerca: ${formatNumber(s.research)} · +${formatNumber(game.stats.researchPerSec)}/sec`}
+          >
+            <PixelIcon grid={ICON_BRAIN} size={16} />
+            <span className="rp-info">
+              <span className="rp-count">{formatNumber(Math.floor(s.research), 0)}</span>
+              <span className="rp-rate">+{formatNumber(game.stats.researchPerSec)} RP/s</span>
+            </span>
           </div>
           <button className="icon-btn settings-btn" onClick={onSettings} aria-label="Impostazioni">
             <PixelIcon grid={ICON_GEAR} size={22} />

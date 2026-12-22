@@ -122,6 +122,47 @@ const HELMET: Grid = layer({
 });
 const SUIT_STRIPES: Grid = layer({ 12: '..XQQQQQQQQQQX..', 13: '.QXQQQQQQQQQQXQ.', 14: '.QQXQQQQQQQQXQQ.' });
 const CROWN: Grid = layer({ 0: '...y..y..y..y...', 1: '...yy.yyyy.yy...', 2: '...yyyyyyyyyy...', 3: '...ayaayyaaya...' });
+const SCARF: Grid = layer({
+  1: '.....XXXXXX.....',
+  2: '....XXXXXXXX....',
+  3: '...XXXHHHHXXX...',
+  4: '...XXH....HXX...',
+  5: '...XX......XX...',
+  6: '...XX......XX...',
+  7: '...XX......XX...',
+  8: '...XX......XX...',
+  9: '....XXFffFXX....',
+  10: '.....XXXXXX.....',
+  11: '......XyyX......',
+});
+/** Golden quantum relays orbiting the head. */
+const RELAYS: Grid = layer({
+  0: '.y............y.',
+  1: 'ycy..........ycy',
+  2: '.y............y.',
+  6: '.c............c.',
+  8: 'c..............c',
+  9: '.y............y.',
+});
+/** Concentric arcs of light above the head. */
+const MIND_RINGS: Grid = layer({
+  0: '...pppppppppp...',
+  1: '..p..cccccc..p..',
+  2: '.p..c......c..p.',
+  3: '.p.c........c.p.',
+  4: '.p.c........c.p.',
+  5: '..p..........p..',
+});
+/** Falling code on both sides of the portrait. */
+const CODE_RAIN: Grid = layer({
+  1: 'g..............g',
+  3: 'gg............g.',
+  4: '.g............gg',
+  6: 'g.g..........g.g',
+  7: 'g..............g',
+  9: '.gg..........gg.',
+  10: 'g..............g',
+});
 
 // ---------- managers ----------
 export interface PortraitDef {
@@ -141,6 +182,9 @@ export const MANAGER_PORTRAITS: PortraitDef[] = [
   { grid: compose(BODY, HAIR_AFRO, EYES, VISOR, MOUTH_SMILE), palette: { H: '#2b1d14', Q: '#e8e8f0', X: '#00f0ff', f: '#8a5a3a', F: '#5a3a22' }, bg: '#2e0f22' },
   { grid: compose(BODY, HAIR_SHORT, EYES, SUNGLASSES, MOUTH_FLAT, TIE), palette: { H: '#e8e8f0', Q: '#1c3a8a', X: '#ffb000' }, bg: '#0a1530' },
   { grid: compose(BODY, ANTENNA, EYES, MOUTH_GRIN, CHEST_LOGO), palette: { f: '#8b95b0', F: '#4a5470', E: '#ff4d4d', Q: '#2a3352', X: '#39ff14' }, bg: '#1a1a2e' },
+  { grid: compose(BODY, HAIR_LONG, EYES, VISOR, MOUTH_SMILE, SUIT_STRIPES, BADGE), palette: { H: '#7da2ff', Q: '#16296b', X: '#ffd24a', f: '#e9b48a' }, bg: '#050d2a' },
+  { grid: compose(BODY, SCARF, EYES, MOUTH_SMILE, CHEST_LOGO), palette: { H: '#e8e8f0', Q: '#6a2fc0', X: '#ff4f8b', f: '#ffd7b5' }, bg: '#1d0b3a' },
+  { grid: compose(BODY, HAIR_MESSY, EYES, GLASSES, BEARD, MOUTH_FLAT, TIE), palette: { H: '#f4f4ff', Q: '#0b3b2a', X: '#5dffb0', f: '#c98e66', F: '#9a6a48' }, bg: '#04160f' },
 ];
 
 // ---------- protagonist: Marco "Byte" Ferri ----------
@@ -198,6 +242,30 @@ export const PROTAGONIST_PORTRAITS: ProtagonistPortrait[] = [
     palette: { ...MARCO_HAIR, Q: '#8a1247', X: '#ffb000', E: '#00f0ff' },
     bg: '#1a0820',
     aura: '#ffb000',
+    stars: true,
+  },
+  // 7. Navigatore Interstellare — visore a curvatura, relè quantici in orbita
+  {
+    grid: compose(BODY, HAIR_SHORT, RELAYS, EYES, VISOR, MOUTH_SMIRK, SUIT_STRIPES, BADGE),
+    palette: { ...MARCO_HAIR, Q: '#1f3a94', X: '#ffd24a' },
+    bg: '#040a24',
+    aura: '#7da2ff',
+    stars: true,
+  },
+  // 8. Mente Matrioshka — pelle di luce, archi concentrici di pensiero
+  {
+    grid: compose(BODY, HAIR_SHORT, MIND_RINGS, EYES, MOUTH_SMILE, CHEST_LOGO),
+    palette: { H: '#f3e3ff', Q: '#4a1f9e', X: '#6fe9ff', E: '#00d8ff', f: '#cdbcff', F: '#9a82e0' },
+    bg: '#160830',
+    aura: '#c58bff',
+    stars: true,
+  },
+  // 9. Custode della Simulazione — corona di codice, realtà che scorre attorno
+  {
+    grid: compose(BODY, HAIR_MESSY, CODE_RAIN, CROWN, EYES, MOUTH_SMILE, HOODIE, CHEST_LOGO),
+    palette: { H: '#ffffff', Q: '#0f8a5a', X: '#fff1a8', E: '#0b5a3c', f: '#d9ffec', F: '#8fe0bb', y: '#fff1a8', a: '#5dffb0' },
+    bg: '#02100b',
+    aura: '#5dffb0',
     stars: true,
   },
 ];

@@ -59,17 +59,34 @@ export function maxAffordable(base: number, r: number, owned: number, cash: numb
 
 export const ANGEL_BASE_EFF = 0.02;
 
-/** Total angels the all-time earnings are worth: floor(150 * sqrt(total / 1e9)). */
+/** All-time earnings needed for the first Prestige. */
+export const PRESTIGE_THRESHOLD = 1e10;
+/** Angels granted right at the threshold. */
+export const ANGEL_BASE = 40;
+export const ANGEL_EXP = 0.25;
+
+/**
+ * Total angels the all-time earnings are worth: floor(40 * (total / 1e10)^0.25), 0 below 1e10.
+ * With every other multiplier stacked on top, exponents around 0.4 snowball: the whole game falls in a few hours.
+ */
 export function angelsFromEarnings(total: number): number {
-  if (!(total > 0) || !Number.isFinite(total)) return total === Infinity ? Number.MAX_SAFE_INTEGER : 0;
-  const a = Math.floor(150 * Math.sqrt(total / 1e9));
-  return Number.isFinite(a) ? a : 0;
+  if (total === Infinity) return Number.MAX_SAFE_INTEGER;
+  if (!(total >= PRESTIGE_THRESHOLD)) return 0;
+  return Math.floor(ANGEL_BASE * Math.pow(total / PRESTIGE_THRESHOLD, ANGEL_EXP));
 }
 
 /** Lifetime earnings needed to be worth `angels` total angels (inverse of angelsFromEarnings). */
 export function earningsForAngels(angels: number): number {
   if (angels <= 0) return 0;
-  return Math.pow(angels / 150, 2) * 1e9;
+  return PRESTIGE_THRESHOLD * Math.pow(Math.max(1, angels / ANGEL_BASE), 1 / ANGEL_EXP);
+}
+
+/**
+ * Saves made before the long-game curve counted claimed angels as 150 * sqrt(total / 1e9).
+ * Convert that count to the new curve at the same earnings, so the next Prestige is not out of reach.
+ */
+export function migrateAngelsClaimed(oldClaimed: number): number {
+  return angelsFromEarnings(1e9 * Math.pow(Math.max(0, oldClaimed) / 150, 2));
 }
 
 export function claimableAngels(totalEarnings: number, angelsClaimed: number): number {
@@ -84,4 +101,19 @@ export function nextAngelProgress(totalEarnings: number): { progress: number; ne
   const span = hi - lo;
   const progress = span > 0 ? Math.min(1, Math.max(0, (totalEarnings - lo) / span)) : 0;
   return { progress, needed: Math.max(0, hi - totalEarnings) };
+}
+
+// ---------------- Frammenti di Singolarità ----------------
+
+/** All-time shards that `totalEarnings` and the Era reached are worth. 0 below the first prestige threshold. */
+export function shardsFromProgress(totalEarnings: number, era: number): number {
+  if (!(totalEarnings >= PRESTIGE_THRESHOLD)) return 0;
+  const t = Math.log10(Math.min(totalEarnings, SAFE_MAX)) - 9; // 1 at $10B, +1 per order of magnitude
+  return Math.floor((t * (t + 1)) / 3 + 1e-9) + Math.max(1, era);
+}
+
+/** Shards the next Prestige awards: the part of that value not earned yet, at least 1. */
+export function claimableShards(totalEarnings: number, era: number, totalShards: number): number {
+  const worth = shardsFromProgress(totalEarnings, era);
+  return worth > 0 ? Math.max(1, worth - Math.max(0, totalShards)) : 0;
 }

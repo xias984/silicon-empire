@@ -1,13 +1,15 @@
-import { BUSINESSES } from '../data/businesses';
+import { BUSINESSES, CORE_BUSINESS_COUNT } from '../data/businesses';
 import { ALL_MILESTONES, BUSINESS_MILESTONES, MilestoneDef } from '../data/milestones';
+import { metaBonuses } from '../data/metaTree';
 import { ANGEL_UPGRADE_MAP, CASH_UPGRADE_MAP, UpgradeDef } from '../data/upgrades';
 import { STORY_BONUS_PER_CHAPTER } from '../data/story';
 import { ANGEL_BASE_EFF } from './math';
 import type { ActiveBoost, BoostKind, BusinessStats, DerivedStats, GameState } from './types';
 
+/** Lowest level among the ten businesses the global milestones look at. */
 export function minOwned(s: GameState): number {
   let m = Infinity;
-  for (const b of s.businesses) m = Math.min(m, b.owned);
+  for (const b of s.businesses.slice(0, CORE_BUSINESS_COUNT)) m = Math.min(m, b.owned);
   return Number.isFinite(m) ? m : 0;
 }
 
@@ -48,6 +50,9 @@ export function tapValue(stats: DerivedStats): number {
   return Number.isFinite(v) ? v : Number.MAX_VALUE;
 }
 
+/** RP per diorama tap, before research multipliers. */
+export const TAP_RESEARCH = 1;
+
 /** Boosts still running at `now`. Tolerates states without the field. */
 export function liveBoosts(boosts: ActiveBoost[] | undefined, now = Date.now()): ActiveBoost[] {
   return (boosts ?? []).filter((b) => b.endsAt > now);
@@ -70,15 +75,20 @@ export function eventCash(stats: DerivedStats, seconds: number): number {
 /** `globalMult` in the result holds permanent multipliers only; timed boosts apply to profit and cycle time. */
 export function computeStats(s: GameState, now = Date.now()): DerivedStats {
   const ups = collectUpgrades(s);
-  let globalUp = 1;
+  const meta = metaBonuses(s.metaUpgrades);
+  let globalUp = meta.global;
+  let researchMult = meta.research;
   let angelEff = ANGEL_BASE_EFF;
-  const bizUp = BUSINESSES.map(() => 1);
+  const bizUp = [...meta.bizProfit];
   for (const u of ups) {
     const e = u.effect;
     if (e.kind === 'global') globalUp *= e.mult;
     else if (e.kind === 'angelEff') angelEff += e.add;
+    else if (e.kind === 'research') researchMult *= e.mult;
     else for (const id of e.ids) if (bizUp[id] !== undefined) bizUp[id] *= e.mult;
   }
+
+  angelEff *= meta.angelEff;
 
   const lowest = minOwned(s);
   let allProfit = 1;
@@ -98,6 +108,7 @@ export function computeStats(s: GameState, now = Date.now()): DerivedStats {
   allSpeed *= boostMultiplier(s.activeBoosts, 'speed', now);
 
   let totalPerSec = 0;
+  let researchPerSec = 0;
   const biz: BusinessStats[] = BUSINESSES.map((def, i) => {
     const st = s.businesses[i];
     let profitMult = bizUp[i];
@@ -111,13 +122,18 @@ export function computeStats(s: GameState, now = Date.now()): DerivedStats {
     const profit = def.revenue * st.owned * profitMult * globalMult * profitBoost;
     const cycle = def.time / speedMult;
     const perSec = cycle > 0 ? profit / cycle : 0;
-    if (st.manager && st.owned > 0) totalPerSec += perSec;
+    const research = def.baseResearch * st.owned * researchMult;
+    if (st.manager && st.owned > 0) {
+      totalPerSec += perSec;
+      if (cycle > 0) researchPerSec += research / cycle;
+    }
     return {
       profit: Number.isFinite(profit) ? profit : Number.MAX_VALUE,
       cycle,
       perSec: Number.isFinite(perSec) ? perSec : Number.MAX_VALUE,
       profitMult,
       speedMult,
+      research,
     };
   });
 
@@ -128,5 +144,7 @@ export function computeStats(s: GameState, now = Date.now()): DerivedStats {
     angelMult,
     storyMult,
     totalPerSec: Number.isFinite(totalPerSec) ? totalPerSec : Number.MAX_VALUE,
+    researchMult,
+    researchPerSec,
   };
 }

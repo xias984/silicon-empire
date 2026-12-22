@@ -3,7 +3,7 @@ import { TAU, bands, blink, box, clamp, disc, glow, hash, line, makeCanvas, px, 
 import type { Ctx } from './pixels';
 
 /**
- * The six Era environments of the Empire diorama. Each one owns its whole frame (background, floor, props and
+ * The nine Era environments of the Empire diorama. Each one owns its whole frame (background, floor, props and
  * Marco): nothing is shared between eras except the pixel primitives.
  * Owned businesses only enrich the props of the scene being drawn.
  */
@@ -1236,9 +1236,582 @@ function drawDyson(ctx: Ctx, c: SceneCache, t: number, s: GameState): void {
   ctx.globalAlpha = 1;
 }
 
-const SCENES = [drawGarage, drawLoft, drawAiLab, drawMegafactory, drawOrbital, drawDyson];
+// ---------------------------------------------------------------- Era VII: interstellar network
 
-/** Draw the environment of `era` (1..6). Leaves globalAlpha at 1. */
+function oval(ctx: Ctx, cx: number, cy: number, rx: number, ry: number, c: string): void {
+  for (let dy = -Math.floor(ry); dy <= ry; dy++) {
+    const half = rx * Math.sqrt(Math.max(0, 1 - (dy / ry) ** 2));
+    rect(ctx, cx - half, cy + dy, half * 2 + 1, 1, c);
+  }
+}
+
+/** Point at `f` (0..1) of the bent segment a -> b; `bend` is the sideways offset as a share of its length. */
+function bent(ax: number, ay: number, bx: number, by: number, bend: number, f: number): [number, number] {
+  const k = 4 * f * (1 - f) * bend;
+  return [ax + (bx - ax) * f - (by - ay) * k, ay + (by - ay) * f + (bx - ax) * k];
+}
+
+function paintDeepSpace(g: Ctx, c: SceneCache): void {
+  const { W, H, gy, fl } = c;
+  rect(g, 0, 0, W, H, '#01030d');
+  for (let y = 0; y < gy; y++)
+    for (let x = 0; x < W; x++) {
+      const n = 0.65 * vnoise(x * 0.028 + y * 0.012, y * 0.05, 41) + 0.35 * vnoise(x * 0.09, y * 0.13, 42) + (((x ^ y) & 1) - 0.5) * 0.04;
+      if (n > 0.52) px(g, x, y, n > 0.7 ? '#153a86' : n > 0.61 ? '#0c2358' : '#061234');
+    }
+  // far galaxies, seen edge-on
+  for (let k = 0; k < 7; k++) {
+    const x = hash(k, 301) * W;
+    const y = c.top + hash(k, 302) * (gy - c.top) * 0.8;
+    const l = 2 + Math.floor(hash(k, 303) * 4);
+    line(g, x - l, y + l * 0.4, x + l, y - l * 0.4, '#3f63b8');
+    rect(g, x - 1, y, 2, 1, '#ffe9b0');
+  }
+  // launch deck with runway panels
+  rect(g, 0, gy, W, H - gy, '#0b1536');
+  rect(g, 0, gy, W, 1, '#ffc94d');
+  rect(g, 0, gy + 1, W, 2, '#24408a');
+  for (let i = -9; i <= 9; i++) line(g, W * 0.55 + i * (W / 22), gy + 3, W * 0.55 + i * (W / 8), H, '#1a2f6b');
+  for (let i = 1; i < 4; i++) rect(g, 0, gy + 2 + (fl - 2) * (i / 4) ** 1.4, W, 1, '#1a2f6b');
+}
+
+/** Warp ship seen from the side, nose pointing to `dir`, with its light trail. */
+function warpShip(ctx: Ctx, x: number, y: number, dir: number, t: number, k: number): void {
+  for (let i = 0; i < 9; i++) {
+    ctx.globalAlpha = 0.75 * (1 - i / 9);
+    rect(ctx, x - dir * (4 + i), y, 1, 1, i % 2 ? '#2ee6ff' : '#c6f7ff');
+  }
+  ctx.globalAlpha = 1;
+  rect(ctx, x - 3, y - 1, 6, 3, '#dfe8ff');
+  rect(ctx, x - dir * 3 - (dir > 0 ? 0 : 1), y - 2, 2, 5, '#6f86c9');
+  rect(ctx, x + dir * 3, y, 2, 1, '#ffffff');
+  px(ctx, x + dir, y - 1, '#1b4fd6');
+  px(ctx, x - dir * 4, y, blink(t, 5, k) ? '#ffffff' : '#ffc94d');
+}
+
+function drawInterstellar(ctx: Ctx, c: SceneCache, t: number, s: GameState): void {
+  const { W, H, gy, by, top } = c;
+  layer(ctx, c, 'deep-space', (g) => paintDeepSpace(g, c));
+  drawStars(ctx, c, t, gy);
+
+  const cx = Math.round(W * 0.54);
+  const cy = Math.round(top + (gy - top) * 0.48);
+  const R = clamp(Math.round(Math.min(W * 0.23, (gy - top) * 0.62)), 14, 64);
+  const sq = 0.62;
+  const level = scaled(owned(s, 10), 1.3, 4);
+
+  // relay nodes, each one lighting up its own star system
+  const spots = [
+    [0.09, 0.26, 0.16],
+    [0.92, 0.2, -0.18],
+    [0.9, 0.74, 0.2],
+    [0.3, 0.06, -0.12],
+    [0.74, 0.03, 0.14],
+    [0.2, 0.66, -0.16],
+  ].slice(0, 2 + level);
+  const relays = spots.map(([fx, fy, bend]) => {
+    const x = Math.round(W * fx);
+    const y = Math.round(top + (gy - top) * fy);
+    const a = Math.atan2((y - cy) / sq, x - cx);
+    return { x, y, bend, ex: cx + Math.cos(a) * R * 0.92, ey: cy + Math.sin(a) * R * 0.92 * sq };
+  });
+
+  // light bridges: twin rails with packets running into the vortex
+  relays.forEach((r, k) => {
+    const n = Math.max(8, Math.round(Math.hypot(r.ex - r.x, r.ey - r.y)));
+    const col = k % 2 ? '#ffc94d' : '#2ee6ff';
+    for (let j = 0; j <= n; j++) {
+      const [x, y] = bent(r.x, r.y, r.ex, r.ey, r.bend, j / n);
+      const v = (((j - t * 22) % 11) + 11) % 11;
+      ctx.globalAlpha = v < 3 ? 1 : 0.5;
+      px(ctx, x, y, v < 2 ? '#ffffff' : col);
+      ctx.globalAlpha = 0.22;
+      rect(ctx, x - 1, y - 1, 3, 3, col);
+    }
+  });
+  ctx.globalAlpha = 1;
+
+  // wormhole: glow, accretion spiral and a throat that opens on another sky
+  glow(ctx, cx, cy, R * 1.75, '70,120,255', 0.5 + 0.08 * Math.sin(t * 1.7));
+  ctx.globalAlpha = 0.6;
+  oval(ctx, cx, cy, R, R * sq, '#0a1c5c');
+  ctx.globalAlpha = 0.75;
+  oval(ctx, cx, cy, R * 0.72, R * 0.72 * sq, '#10309a');
+  ctx.globalAlpha = 1;
+  const arms = 9;
+  const steps = Math.round(R * 1.7);
+  for (let a = 0; a < arms; a++)
+    for (let j = 0; j < steps; j++) {
+      const f = j / steps;
+      const r = R * (0.24 + 0.82 * f);
+      const ang = (a / arms) * TAU + (1 - f) ** 1.5 * 5 + t * 0.8;
+      const hot = (((f * 2.4 + t * 0.7 + a * 0.37) % 1) + 1) % 1 < 0.16;
+      ctx.globalAlpha = hot ? 1 : 0.35 + 0.6 * (1 - f);
+      const col = hot ? '#ffffff' : a % 3 === 0 ? '#ffc94d' : a % 3 === 1 ? '#2ee6ff' : '#5b8cff';
+      rect(ctx, cx + Math.cos(ang) * r, cy + Math.sin(ang) * r * sq, f > 0.45 ? 2 : 1, 1, col);
+    }
+  ctx.globalAlpha = 1;
+  const throat = R * 0.27;
+  oval(ctx, cx, cy, throat + 1.5, (throat + 1.5) * sq, '#e9fbff');
+  oval(ctx, cx, cy, throat, throat * sq, '#1a0b3a');
+  for (let k = 0; k < throat * 2; k++) {
+    const a = hash(k, 311) * TAU + t * 0.4;
+    const d = Math.sqrt(hash(k, 312)) * (throat - 1);
+    px(ctx, cx + Math.cos(a) * d, cy + Math.sin(a) * d * sq, k % 3 ? '#ffb7e6' : '#ffffff');
+  }
+  glow(ctx, cx, cy, throat * 1.6, '210,240,255', 0.45 + 0.15 * Math.sin(t * 3));
+
+  relays.forEach((r, k) => {
+    const gold = k % 2 === 1;
+    glow(ctx, r.x, r.y, 12, gold ? '255,201,77' : '46,230,255', 0.6);
+    // planets around the relay star
+    for (let p = 0; p < 2; p++) {
+      const a = t * (0.9 - p * 0.35) + k * 2 + p * 2.6;
+      px(ctx, r.x + Math.cos(a) * (7 + p * 3), r.y + Math.sin(a) * (3 + p), p ? '#ff9a6b' : '#8fd0a8');
+    }
+    // diamond-shaped quantum relay with a blinking core
+    for (let i = -4; i <= 4; i++) {
+      const w = 4 - Math.abs(i);
+      rect(ctx, r.x - w, r.y + i, w * 2 + 1, 1, gold ? '#a8741a' : '#0f7f9c');
+      px(ctx, r.x - w, r.y + i, gold ? '#ffe39a' : '#a6f6ff');
+      px(ctx, r.x + w, r.y + i, gold ? '#ffc94d' : '#2ee6ff');
+    }
+    rect(ctx, r.x - 1, r.y - 1, 3, 3, blink(t, 1.6, k) ? '#ffffff' : gold ? '#ffc94d' : '#2ee6ff');
+  });
+
+  // warp ships glide along the bridges, both ways
+  const ships = Math.min(relays.length + 2, 3 + level);
+  for (let k = 0; k < ships; k++) {
+    const r = relays[k % relays.length];
+    const out = k % 2 === 1;
+    const run = (t * (0.13 + (k % 3) * 0.03) + k * 0.39) % 1;
+    const f = 0.06 + 0.86 * (out ? 1 - run : run);
+    const [x, y] = bent(r.x, r.y, r.ex, r.ey, r.bend, f);
+    const heading = (r.ex > r.x ? 1 : -1) * (out ? -1 : 1);
+    warpShip(ctx, Math.round(x), Math.round(y) - 2, heading, t, k);
+  }
+
+  // runway lights chase each other toward the vortex
+  for (let i = 0, x = 5; x < W; x += 9, i++) rect(ctx, x, gy + 1, 2, 1, Math.floor(t * 6) % 5 === i % 5 ? '#ffffff' : '#2a57c4');
+
+  // ground relay antenna on the right
+  const ax = Math.round(W * 0.86);
+  const ah = clamp(Math.round(gy * 0.2), 11, 30);
+  for (let i = 0; i < ah; i++) rect(ctx, ax - 1 - (i >> 3), by - ah + i, 3 + (i >> 3) * 2, 1, i % 4 ? '#35539e' : '#8aa6ee');
+  line(ctx, ax - 6, by - ah - 5, ax, by - ah, '#dfe8ff', 2);
+  line(ctx, ax, by - ah, ax + 6, by - ah - 5, '#dfe8ff', 2);
+  for (let k = 0; k < 3; k++) {
+    const f = (t * 0.8 + k / 3) % 1;
+    ctx.globalAlpha = 1 - f;
+    rect(ctx, ax - 2 - f * 5, by - ah - 6 - f * 11, 5 + f * 10, 1, '#ffc94d');
+  }
+  ctx.globalAlpha = 1;
+
+  // Marco, admiral's suit in midnight blue and gold, plotting routes on a star map
+  const mx = Math.round(W * 0.07);
+  ctx.globalAlpha = 0.45;
+  rect(ctx, mx + 1, by, 12, 1, '#000208');
+  ctx.globalAlpha = 1;
+  // cape in the solar wind
+  for (let i = 0; i < 12; i++) rect(ctx, mx + 1 - Math.round(i * 0.35 + Math.sin(t * 3 - i * 0.5) * 1.2), by - 13 + i, 5, 1, i % 4 === 3 ? '#8e1f4c' : '#c92f6b');
+  sprite(
+    ctx,
+    MARCO_SUIT,
+    { W: '#2c49a8', w: '#1a2f78', V: '#071030', G: '#8ff0ff', S: SKIN, E: '#120a08', C: '#ffc94d', D: '#0d1a48', R: blink(t, 1) ? '#2ee6ff' : '#0f5f7a' },
+    mx,
+    by - 22
+  );
+  const hx = mx + 17;
+  const hy = by - 19 + Math.round(Math.sin(t * 1.8));
+  ctx.globalAlpha = 0.28;
+  rect(ctx, hx, hy, 16, 11, '#2ee6ff');
+  ctx.globalAlpha = 1;
+  rect(ctx, hx, hy, 16, 1, '#a6f6ff');
+  rect(ctx, hx, hy + 10, 16, 1, '#a6f6ff');
+  const route = [0, 1, 2, 3].map((i) => [hx + 2 + i * 4, hy + 3 + Math.floor(hash(i, 321) * 5)] as const);
+  route.forEach(([x, y], i) => {
+    if (i) line(ctx, route[i - 1][0], route[i - 1][1], x, y, '#5b8cff');
+  });
+  route.forEach(([x, y], i) => rect(ctx, x, y, 1, 1, Math.floor(t * 3) % 4 === i ? '#ffffff' : '#ffc94d'));
+  rect(ctx, hx + 6, by - 6, 4, 6, '#24408a');
+  rect(ctx, hx + 4, by - 7, 8, 1, '#8aa6ee');
+  if (H - by > 6) rect(ctx, hx + 5, by, 6, 1, '#060d26');
+}
+
+// ---------------------------------------------------------------- Era VIII: Matrioshka brain
+
+/** Nonna Ines' matryoshka, guarding the balcony (9 x 13). */
+const DOLL = [
+  '...KKK...',
+  '..KRRRK..',
+  '.KRFFFRK.',
+  '.KFEFEFK.',
+  '.KRFMFRK.',
+  '..KRRRK..',
+  '.KPPPPPK.',
+  'KPPYYYPPK',
+  'KPYYWYYPK',
+  'KPYWYWYPK',
+  'KPPYYYPPK',
+  '.KPPPPPK.',
+  '..KKKKK..',
+];
+const DOLL_SMALL = ['.KKK.', 'KRFRK', 'KFFFK', '.KRK.', 'KPYPK', 'KPYPK', '.KKK.'];
+
+const SHELL_COLORS = ['#ffd6ff', '#e59bff', '#b77bff', '#8a5cff', '#5f7bff'];
+
+function drawMatrioshka(ctx: Ctx, c: SceneCache, t: number, s: GameState): void {
+  const { W, H, gy, fl, by, top } = c;
+  const cx = Math.round(W / 2);
+  const cy = Math.round(top + (gy - top) * 0.5);
+  const maxR = clamp(Math.round(Math.min(W * 0.4, (gy - top) * 0.66)), 20, 88);
+  const R = clamp(Math.round(maxR * 0.17), 4, 13);
+
+  layer(ctx, c, 'shell-sky', (g) => {
+    const tones = ['#3a1a72', '#2a1259', '#1c0b42', '#12072e', '#0a041d'];
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const d = Math.hypot(x - cx, (y - cy) * 1.15) / (maxR * 2.1);
+        const v = d + (vnoise(x * 0.06, y * 0.09, 51) - 0.5) * 0.35 + (((x & 1) ^ (y & 1)) - 0.5) * 0.06;
+        px(g, x, y, tones[clamp(Math.floor(v * 5), 0, 4)]);
+      }
+  });
+  drawStars(ctx, c, t, gy);
+  glow(ctx, cx, cy, maxR * 1.35, '150,110,255', 0.45);
+
+  // nested shells: panels on the parallels of a tilted, spinning sphere
+  const shells = scaled(owned(s, 11), 1.2, 3) + 2;
+  const tilt = 0.5;
+  const ct = Math.cos(tilt);
+  const st = Math.sin(tilt);
+  const shellR = (k: number) => R * 1.9 + (maxR - R * 1.9) * ((k + 1) / shells) ** 1.12;
+  const wave = (t * 0.45) % 1.25;
+  const drawShells = (front: boolean) => {
+    for (let k = 0; k < shells; k++) {
+      const rr = shellR(k);
+      const col = SHELL_COLORS[k % SHELL_COLORS.length];
+      const lats = clamp(Math.round(rr / 4.5), 4, 14);
+      const spin = t * (0.5 - k * 0.07) * (k % 2 ? -1 : 1);
+      const lit = Math.abs(rr / maxR - wave) < 0.09; // the shell the quantum wave is crossing
+      for (let i = 1; i < lats; i++) {
+        const phi = (i / lats) * Math.PI;
+        const ring = Math.sin(phi) * rr;
+        const y0 = Math.cos(phi) * rr;
+        const m = Math.max(6, Math.round((ring * TAU) / 3.2));
+        for (let j = 0; j < m; j++) {
+          if (hash(i, j >> 1, k + 60) < 0.34) continue; // open panels let the star shine through
+          const th = (j / m) * TAU + spin;
+          const z0 = Math.sin(th) * ring;
+          const z = y0 * st + z0 * ct;
+          if (z >= 0 !== front) continue;
+          const x = cx + Math.cos(th) * ring;
+          const y = cy + y0 * ct - z0 * st;
+          if (y >= gy) continue;
+          const ripple = Math.sin(phi * 5 - t * 4 + k * 1.4 + th) > 0.86;
+          ctx.globalAlpha = front ? (lit || ripple ? 1 : 0.62) : lit ? 0.6 : 0.26;
+          px(ctx, x, y, ripple ? '#ffffff' : lit ? '#a8f4ff' : col);
+        }
+      }
+      // rim: keeps every shell readable as a clean circle
+      const n = Math.round(rr * 5);
+      ctx.globalAlpha = front ? 0.85 : 0;
+      if (front)
+        for (let j = 0; j < n; j++) {
+          if ((j + Math.floor(t * 9 * (k % 2 ? -1 : 1)) + 9000) % 14 > 10) continue;
+          const a = (j / n) * TAU;
+          const y = cy + Math.sin(a) * rr;
+          if (y < gy) px(ctx, cx + Math.cos(a) * rr, y, lit ? '#e6fdff' : col);
+        }
+    }
+    ctx.globalAlpha = 1;
+  };
+  drawShells(false);
+
+  // the blinding star
+  glow(ctx, cx, cy, R * 4.6, '190,245,255', 0.85);
+  const flare = R * (2.6 + 0.4 * Math.sin(t * 5));
+  ctx.globalAlpha = 0.8;
+  rect(ctx, cx - flare, cy, flare * 2 + 1, 1, '#d2fbff');
+  rect(ctx, cx, cy - flare, 1, flare * 2 + 1, '#d2fbff');
+  ctx.globalAlpha = 1;
+  disc(ctx, cx, cy, R + 1, '#6fe9ff');
+  disc(ctx, cx, cy, R, '#c9f9ff');
+  disc(ctx, cx, cy, R * 0.72, '#ffffff');
+  drawShells(true);
+
+  // thoughts: lightning that jumps from the star to a shell, re-rolled a few times per second
+  const zap = Math.floor(t * 7);
+  for (let k = 0; k < 3; k++) {
+    const a = hash(zap, k, 71) * TAU;
+    const reach = shellR(Math.floor(hash(zap, k, 72) * shells));
+    let ax = cx + Math.cos(a) * R;
+    let ay = cy + Math.sin(a) * R;
+    for (let j = 1; j <= 5; j++) {
+      const r = R + ((reach - R) * j) / 5;
+      const b = a + (hash(zap, k, j + 73) - 0.5) * 0.5;
+      const nx = cx + Math.cos(b) * r;
+      const ny = Math.min(gy - 1, cy + Math.sin(b) * r);
+      line(ctx, ax, ay, nx, ny, j < 4 ? '#f3e3ff' : '#ff9df0');
+      ax = nx;
+      ay = ny;
+    }
+  }
+
+  // neural light rings around the outer shell
+  for (let k = 0; k < 2; k++) {
+    const rx = maxR * (1.12 + k * 0.1);
+    const n = Math.round(rx * 5);
+    const rot = k ? 0.42 : -0.3;
+    for (let j = 0; j < n; j++) {
+      const a = (j / n) * TAU;
+      if (Math.sin(a) < 0 && Math.abs(Math.cos(a)) < 0.86) continue; // passes behind the brain
+      const x0 = Math.cos(a) * rx;
+      const y0 = Math.sin(a) * rx * 0.2;
+      const y = cy + x0 * Math.sin(rot) + y0 * Math.cos(rot);
+      if (y >= gy) continue;
+      const pulse = (((j / n) * 6 - t * (k ? -0.7 : 0.9)) % 1 + 1) % 1;
+      ctx.globalAlpha = pulse < 0.2 ? 1 : 0.4;
+      rect(ctx, cx + x0 * Math.cos(rot) - y0 * Math.sin(rot), y, 1, pulse < 0.2 ? 2 : 1, pulse < 0.08 ? '#ffffff' : k ? '#ff9df0' : '#6fe9ff');
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // crystal balcony
+  layer(ctx, c, 'balcony', (g) => {
+    rect(g, 0, gy, W, H - gy, '#1a0c3a');
+    rect(g, 0, gy, W, 1, '#f0c8ff');
+    rect(g, 0, gy + 1, W, 1, '#6a3bb0');
+    for (let y = gy + 3, r = 0; y < H; y += 5, r++)
+      for (let x = r % 2 ? -5 : 0; x < W; x += 10) {
+        rect(g, x + 1, y, 8, 4, '#261250');
+        rect(g, x + 1, y, 8, 1, '#3d2078');
+      }
+  });
+  ctx.globalAlpha = 0.2 + 0.06 * Math.sin(t * 3);
+  for (let i = 0; i < fl - 2; i++) rect(ctx, cx - R - i * 1.4, gy + 2 + i, (R + i * 1.4) * 2, 1, '#b8f3ff');
+  ctx.globalAlpha = 1;
+
+  // three generations of dolls, rocking gently
+  const dolls = { K: '#2a0f1c', R: '#ff4f8b', F: '#ffe0c8', E: '#2a0f1c', M: '#e0245e', P: '#7a3fe0', Y: '#ffd76b', W: '#ffffff' };
+  const dx = Math.round(W * 0.86);
+  const rock = (k: number) => Math.round(Math.sin(t * 1.6 + k));
+  sprite(ctx, DOLL, dolls, dx - 5 + rock(0) * 0.6, by - 13);
+  sprite(ctx, DOLL_SMALL, { ...dolls, P: '#1fa3c4' }, dx + 6, by - 7 - Math.max(0, rock(2)));
+
+  // Marco, wired to the brain: thoughts travel along a thread of light
+  const mx = Math.round(W * 0.08);
+  const headX = mx + 5;
+  const headY = by - 19;
+  const threads = 26;
+  for (let k = 0; k < threads; k++) {
+    const f = (k / threads + t * 0.12) % 1;
+    const [x, y] = bent(headX, headY - 4, cx - shellR(shells - 1) * 0.72, cy, 0.16, f);
+    ctx.globalAlpha = 0.35 + 0.65 * Math.sin(f * Math.PI);
+    rect(ctx, x, y, k % 5 === 0 ? 2 : 1, k % 5 === 0 ? 2 : 1, k % 5 === 0 ? '#ffffff' : k % 2 ? '#ff9df0' : '#6fe9ff');
+  }
+  ctx.globalAlpha = 1;
+  glow(ctx, headX, headY, 13, '255,157,240', 0.4 + 0.12 * Math.sin(t * 3));
+  for (let k = 0; k < 3; k++)
+    for (let j = 0; j < 14; j++) {
+      const a = Math.PI + (j / 13) * Math.PI;
+      const r = 6 + k * 2.5;
+      ctx.globalAlpha = Math.floor(t * 5) % 3 === k ? 1 : 0.4;
+      px(ctx, headX + Math.cos(a) * r, headY + Math.sin(a) * r * 0.9, SHELL_COLORS[k]);
+    }
+  ctx.globalAlpha = 1;
+  sprite(
+    ctx,
+    MARCO_SIDE,
+    { H: '#ffffff', S: '#d6c4ff', V: '#12b6e6', O: '#7a45e0', o: '#4f2aa8', T: '#6fe9ff', N: '#ffd76b', P: '#a58bff', p: '#7d5fe0', B: '#ff9df0' },
+    mx,
+    by - 22
+  );
+}
+
+// ---------------------------------------------------------------- Era IX: universal simulation
+
+const UNIVERSES = [
+  ['#ff8ad8', '#ffe3f6'],
+  ['#ffd166', '#fff6d6'],
+  ['#74c7ff', '#e2f5ff'],
+  ['#ff9166', '#ffe9df'],
+  ['#c59bff', '#f1e6ff'],
+];
+
+const CUBE_EDGES = [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+
+/** Holographic cube of half-size `r` with a pixel galaxy spinning inside. */
+function universeCube(ctx: Ctx, x: number, y: number, r: number, t: number, k: number): void {
+  const [tint, core] = UNIVERSES[k % UNIVERSES.length];
+  const yaw = t * 0.35 * (k % 2 ? -1 : 1) + k;
+  const pitch = 0.5 + 0.12 * Math.sin(t * 0.6 + k);
+  const pts = Array.from({ length: 8 }, (_, i) => {
+    const vx = i & 1 ? r : -r;
+    const vy = i & 2 ? r : -r;
+    const vz = i & 4 ? r : -r;
+    const rx = vx * Math.cos(yaw) + vz * Math.sin(yaw);
+    const rz = vz * Math.cos(yaw) - vx * Math.sin(yaw);
+    return [x + rx, y + vy * Math.cos(pitch) - rz * Math.sin(pitch), vy * Math.sin(pitch) + rz * Math.cos(pitch)] as const;
+  });
+  glow(ctx, x, y, r * 2, '93,255,176', 0.26);
+  ctx.globalAlpha = 0.72;
+  disc(ctx, x, y, r * 1.15, '#020d0a');
+  const edges = (front: boolean) => {
+    for (const [a, b] of CUBE_EDGES) {
+      if (pts[a][2] + pts[b][2] >= 0 !== front) continue;
+      ctx.globalAlpha = front ? 0.95 : 0.4;
+      line(ctx, pts[a][0], pts[a][1], pts[b][0], pts[b][1], front ? '#5dffb0' : '#1f8f63');
+    }
+  };
+  edges(false);
+  // spiral galaxy
+  const n = Math.max(8, Math.round(r * 2));
+  for (let arm = 0; arm < 2; arm++)
+    for (let j = 1; j < n; j++) {
+      const f = j / n;
+      const a = arm * Math.PI + f * 4.4 - t * 1.4 - k;
+      ctx.globalAlpha = 1 - f * 0.55;
+      rect(ctx, x + Math.cos(a) * f * r, y + Math.sin(a) * f * r * 0.55, r > 8 && f < 0.75 ? 2 : 1, 1, j % 4 === 0 ? core : tint);
+    }
+  ctx.globalAlpha = 1;
+  rect(ctx, x - 1, y, r > 8 ? 3 : 2, 1, core);
+  px(ctx, x, y, '#ffffff');
+  edges(true);
+  ctx.globalAlpha = 1;
+  for (const [vx, vy, vz] of pts) if (vz > 0) px(ctx, vx, vy, '#eafff4');
+}
+
+/** sprite() at `k` logical pixels per cell. */
+function bigSprite(ctx: Ctx, rows: readonly string[], pal: Record<string, string>, x: number, y: number, k: number): void {
+  rows.forEach((row, sy) => {
+    for (let sx = 0; sx < row.length; sx++) if (pal[row[sx]]) rect(ctx, x + sx * k, y + sy * k, k, k, pal[row[sx]]);
+  });
+}
+
+function drawMultiverse(ctx: Ctx, c: SceneCache, t: number, s: GameState): void {
+  const { W, H, gy, fl, by, top } = c;
+  const cx = Math.round(W / 2);
+  const span = gy - top;
+  const hy = Math.round(top + span * 0.42);
+  layer(ctx, c, 'lattice', (g) => {
+    bands(g, 0, 0, W, gy, ['#010604', '#020b08', '#03120d', '#041a13', '#06241a']);
+    // the lattice: nested frames that recede toward the vanishing point
+    for (let i = 1; i <= 7; i++) {
+      const f = (i / 7) ** 1.7;
+      const w = W * 0.62 * f;
+      const h = gy * 0.62 * f;
+      for (let x = -w; x <= w; x += 3) for (const y of [-h, h]) if (hy + y < gy) px(g, cx + x, hy + y, '#0d4a35');
+      for (let y = -h; y <= h; y += 3) for (const x of [-w, w]) if (hy + y < gy) px(g, cx + x, hy + y, '#0d4a35');
+    }
+    for (const [x, y] of [[0, 0], [W, 0], [0, gy], [W, gy], [cx, 0], [0, hy], [W, hy]] as const) line(g, cx, hy, x, Math.min(gy - 1, y), '#093325');
+    rect(g, 0, gy, W, H - gy, '#03110c');
+  });
+
+  // cosmic data streams
+  for (let k = 0, x = 1; x < W; x += 5, k++) {
+    const speed = 9 + hash(k, 401) * 20;
+    const len = 5 + Math.floor(hash(k, 402) * 6);
+    const head = ((t * speed + hash(k, 403) * 400) % (gy + len * 4 + 20)) - 4;
+    const row = Math.floor(head / 4);
+    for (let j = 0; j < len; j++) {
+      const y = (row - j) * 4;
+      if (y < 0 || y + 3 > gy) continue;
+      ctx.globalAlpha = j === 0 ? 0.95 : 0.55 * (1 - j / len);
+      const bits = Math.floor(hash(k, row - j, Math.floor(t * 2 + hash(k, j) * 2)) * 63) + 1;
+      for (let b = 0; b < 6; b++) if (bits & (1 << b)) px(ctx, x + (b & 1), y + (b >> 1), j === 0 ? '#d9ffec' : k % 7 === 0 ? '#ffd166' : '#21c27c');
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // universes: the big ones stay at the sides so Marco keeps the center
+  const tall = span > 80;
+  const count = 2 + scaled(owned(s, 12), 1.5, tall ? 5 : W > 200 ? 3 : 2);
+  const base = clamp(Math.min(W * 0.075, span * 0.19), 6, 17);
+  const cubes = [
+    [0.16, 0.5, 1],
+    [0.84, 0.46, 1],
+    [0.32, 0.16, 0.66],
+    [0.68, 0.14, 0.66],
+    [0.08, 0.14, 0.55],
+    [0.92, 0.86, 0.6],
+    [0.09, 0.9, 0.6],
+  ]
+    .slice(0, count)
+    .map(([fx, fy, k], i) => ({ x: W * fx, y: top + span * fy + Math.sin(t * 0.8 + i * 1.7) * 2, r: base * k }));
+
+  // Marco's place: hovering at the center, twice as big when there is room
+  const k = tall && W > 110 ? 2 : 1;
+  const mw = 15 * k;
+  const mh = 21 * k;
+  const my = Math.round(by - mh - 2 + Math.sin(t * 1.1) * 1.5 * k);
+  const mcy = my + 9 * k;
+
+  // threads of the lattice link every universe to him
+  cubes.forEach((q, i) => {
+    ctx.globalAlpha = 0.55;
+    line(ctx, q.x, q.y, cx, mcy, '#17694a');
+    for (let p = 0; p < 3; p++) {
+      const f = (t * 0.3 + p / 3 + i * 0.13) % 1;
+      ctx.globalAlpha = Math.sin(f * Math.PI);
+      rect(ctx, q.x + (cx - q.x) * f, q.y + (mcy - q.y) * f, 2, 1, p ? '#9dffd0' : UNIVERSES[i % UNIVERSES.length][0]);
+    }
+  });
+  ctx.globalAlpha = 1;
+  cubes.forEach((q, i) => universeCube(ctx, q.x, q.y, q.r, t, i));
+
+  // floor of pure information, flowing toward the viewer
+  for (let i = 0; i < 6; i++) {
+    const f = ((i + t * 0.6) % 6) / 6;
+    ctx.globalAlpha = 0.2 + 0.6 * f;
+    rect(ctx, 0, gy + f * f * fl, W, 1, '#2fe39a');
+  }
+  ctx.globalAlpha = 0.5;
+  for (let i = -8; i <= 8; i++) line(ctx, cx + i * (W / 30), gy, cx + i * (W / 8), H, '#14784f');
+  ctx.globalAlpha = 1;
+  rect(ctx, 0, gy, W, 1, '#b8ffdf');
+
+  // halo: light, rays and an orbit of code around the transcendent Marco
+  glow(ctx, cx, mcy, 26 * k, '180,255,220', 0.55 + 0.1 * Math.sin(t * 2.4));
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU + t * 0.12;
+    const r0 = 13 * k;
+    const r1 = r0 + (4 + 3 * Math.sin(t * 3 + i * 1.9)) * k;
+    ctx.globalAlpha = 0.5;
+    line(ctx, cx + Math.cos(a) * r0, mcy + Math.sin(a) * r0, cx + Math.cos(a) * r1, mcy + Math.sin(a) * r1, i % 2 ? '#fff6d6' : '#9dffd0');
+  }
+  for (let i = 0; i < 30; i++) {
+    const a = (i / 30) * TAU - t * 0.7;
+    const on = hash(i, Math.floor(t * 4), 411) < 0.7;
+    ctx.globalAlpha = on ? 1 : 0.3;
+    rect(ctx, cx + Math.cos(a) * 12 * k, mcy + Math.sin(a) * 12.5 * k, 1, i % 3 === 0 ? 3 : 1, i % 5 === 0 ? '#ffffff' : i % 2 ? '#ffd166' : '#5dffb0');
+  }
+  ctx.globalAlpha = hash(4, Math.floor(t * 12)) < 0.05 ? 0.65 : 1;
+  const pal = { H: '#ffffff', S: '#d9ffec', E: '#0b7a4f', O: '#38d996', o: '#1a8f60', T: '#fff1a8' };
+  bigSprite(ctx, MARCO_HOLO, pal, cx - (mw >> 1), my, k);
+  // an endless dawn climbs his robe
+  ctx.globalAlpha = 0.5;
+  rect(ctx, cx - 4 * k, my + mh - 1 - ((t * 9 * k) % (14 * k)), 9 * k, 1, '#ffffff');
+  ctx.globalAlpha = 1;
+  // crown of light and the shadow of the hidden garage beneath
+  for (let i = -2; i <= 2; i++) rect(ctx, cx + i * 2 * k, my - (4 - Math.abs(i)) * k, k, (3 - Math.abs(i) * 0.5) * k, i % 2 ? '#ffd166' : '#fff6d6');
+  ctx.globalAlpha = 0.6 + 0.2 * Math.sin(t * 2);
+  oval(ctx, cx, by + 1, 8 * k, Math.max(1, k), '#b8ffdf');
+  ctx.globalAlpha = 1;
+}
+
+const SCENES = [
+  drawGarage,
+  drawLoft,
+  drawAiLab,
+  drawMegafactory,
+  drawOrbital,
+  drawDyson,
+  drawInterstellar,
+  drawMatrioshka,
+  drawMultiverse,
+];
+
+/** Draw the environment of `era` (1..9). Leaves globalAlpha at 1. */
 export function drawScene(ctx: Ctx, c: SceneCache, era: number, t: number, s: GameState): void {
   ctx.globalAlpha = 1;
   SCENES[clamp(Math.floor(era) || 1, 1, SCENES.length) - 1](ctx, c, t, s);

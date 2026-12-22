@@ -155,3 +155,9 @@ export function describeOutcome(o: EventOutcome, formatCash: (seconds: number) =
   for (const b of o.boosts ?? []) parts.push(`×${b.multiplier} ${BOOST_META[b.kind].name} per ${b.seconds}s`);
   return parts.length ? parts.join(' e ') : 'niente';
 }
+
+/** Same outcome with longer boosts (Eventi Quantistici). */
+export function extendBoosts(o: EventOutcome, durationMult: number): EventOutcome {
+  if (durationMult === 1 || !o.boosts) return o;
+  return { ...o, boosts: o.boosts.map((b) => ({ ...b, seconds: Math.round(b.seconds * durationMult * 10) / 10 })) };
+}

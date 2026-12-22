@@ -1,16 +1,20 @@
 import { useState } from 'react';
 import { BUSINESSES } from '../data/businesses';
-import { ANGEL_UPGRADES, CASH_UPGRADES, UpgradeDef } from '../data/upgrades';
-import { formatMoney, formatNumber, formatPercent } from '../engine/format';
+import { ANGEL_UPGRADES, canAffordUpgrade, CASH_UPGRADES, UpgradeDef } from '../data/upgrades';
+import { formatNumber, formatPercent } from '../engine/format';
 import { GameStore } from '../engine/store';
 import { AngelIcon, BusinessIcon } from '../sprites/Portraits';
 import { countAffordableTech } from '../data/techTree';
+import { ICON_BRAIN } from '../sprites/icons';
+import { PixelIcon } from './PixelIcon';
+import { UpgradeCost } from './UpgradeCost';
 import { ConfirmModal } from './Modal';
 import { TechTree } from './TechTree';
 
 function UpgradeIcon({ u, angel }: { u: UpgradeDef; angel: boolean }) {
   if (u.effect.kind === 'biz' && u.effect.ids.length === 1) return <BusinessIcon id={u.effect.ids[0]} size={44} />;
   if (angel || u.effect.kind === 'angelEff') return <AngelIcon size={44} />;
+  if (u.effect.kind === 'research') return <span className="cyan"><PixelIcon grid={ICON_BRAIN} size={32} /></span>;
   return <span className="upg-glyph">{u.effect.kind === 'global' ? `x${u.effect.mult}` : '★'}</span>;
 }
 
@@ -24,10 +28,10 @@ export function UpgradesTab({ game }: { game: GameStore }) {
   const owned = mode === 'cash' ? s.cashUpgrades : s.angelUpgrades;
   const available = list.filter((u) => !owned.includes(u.id));
   const bought = list.length - available.length;
-  const cashAff = CASH_UPGRADES.filter((u) => !s.cashUpgrades.includes(u.id) && s.cash >= u.cost).length;
+  const cashAff = CASH_UPGRADES.filter((u) => !s.cashUpgrades.includes(u.id) && canAffordUpgrade(u, s.cash, s.research)).length;
   const angelAff = ANGEL_UPGRADES.filter((u) => !s.angelUpgrades.includes(u.id) && s.angels >= u.cost).length;
   const bulkCount = game.buyableCashUpgrades().length;
-  const treeAff =countAffordableTech(s.cashUpgrades, s.cash);
+  const treeAff = countAffordableTech(s.cashUpgrades, s.cash, s.research);
 
   const buy = (u: UpgradeDef) => {
     if (mode === 'cash') game.buyCashUpgrade(u.id);
@@ -66,7 +70,7 @@ export function UpgradesTab({ game }: { game: GameStore }) {
       </div>
       <p className="hint">
         {view === 'tree'
-          ? 'Dal garage alla Singolarità: tocca un nodo per i dettagli. Ogni nodo è un vero Upgrade Cash, sincronizzato con la Lista. Si azzera con il Prestigio.'
+          ? 'Dal garage alla Singolarità: tocca un nodo per i dettagli. Le scoperte avanzate richiedono anche Punti Ricerca (RP), generati dai cicli dei business e dai tap. Si azzera con il Prestigio.'
           : view === 'cash'
             ? 'Moltiplicatori x3 per i singoli business e boost globali. Si azzerano con il Prestigio.'
             : `Spendi Angeli per bonus permanenti. Attenzione: ogni Angelo speso riduce il bonus (+${formatPercent(game.stats.angelEff)} per Angelo).`}
@@ -88,7 +92,7 @@ export function UpgradesTab({ game }: { game: GameStore }) {
       {view !== 'tree' && (
       <div className="list-grid">
         {available.map((u) => {
-          const affordable = mode === 'cash' ? s.cash >= u.cost : s.angels >= u.cost;
+          const affordable = mode === 'cash' ? canAffordUpgrade(u, s.cash, s.research) : s.angels >= u.cost;
           const target =
             u.effect.kind === 'biz' && u.effect.ids.length === 1 ? BUSINESSES[u.effect.ids[0]].name : null;
           return (
@@ -109,7 +113,7 @@ export function UpgradesTab({ game }: { game: GameStore }) {
                 >
                   <span className="buy-qty">COMPRA</span>
                   <span className="buy-cost">
-                    {mode === 'cash' ? formatMoney(u.cost) : `${formatNumber(u.cost, 0)} Angeli`}
+                    {mode === 'cash' ? <UpgradeCost u={u} /> : `${formatNumber(u.cost, 0)} Angeli`}
                   </span>
                 </button>
               </div>

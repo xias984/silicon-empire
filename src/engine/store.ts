@@ -2,9 +2,19 @@ import { useSyncExternalStore } from 'react';
 import { BUSINESSES } from '../data/businesses';
 import { ManagerDef, MANAGERS } from '../data/managers';
 import { ALL_MILESTONES, BUSINESS_MILESTONES, milestoneLabel } from '../data/milestones';
-import { ANGEL_UPGRADES, ANGEL_UPGRADE_MAP, CASH_UPGRADES, CASH_UPGRADE_MAP, UpgradeDef } from '../data/upgrades';
-import { CHAPTERS } from '../data/story';
-import { describeOutcome, DIORAMA_EVENT_MAP } from '../data/dioramaEvents';
+import {
+  ANGEL_UPGRADES,
+  ANGEL_UPGRADE_MAP,
+  byUpgradeCost,
+  canAffordUpgrade,
+  CASH_UPGRADES,
+  CASH_UPGRADE_MAP,
+  UpgradeDef,
+} from '../data/upgrades';
+import { getEraFromStory } from '../data/eras';
+import { businessBaseCost, META_NODE_MAP, metaBonuses, metaNodeState } from '../data/metaTree';
+import { CHAPTERS, chapterReady } from '../data/story';
+import { describeOutcome, DIORAMA_EVENT_MAP, extendBoosts } from '../data/dioramaEvents';
 import type { BoostSpec, DioramaEvent, EventOutcome } from '../data/dioramaEvents';
 import {
   createMission,
@@ -16,11 +26,11 @@ import {
 } from '../data/missions';
 import { playSfx, setSoundEnabled, Sfx } from './audio';
 import { EventBus, ToastTone } from './events';
-import { formatMoney } from './format';
-import { bulkCost,claimableAngels, maxAffordable, safeNum } from './math';
+import { formatMoney, formatNumber } from './format';
+import { bulkCost, claimableAngels, claimableShards, maxAffordable, safeNum } from './math';
 import { clearStorage, exportSave, importSave, loadFromStorage, saveToStorage } from './save';
 import { createInitialState, freshBusinesses } from './state';
-import { boostMultiplier, computeStats, eventCash, liveBoosts, minOwned, tapValue } from './stats';
+import { boostMultiplier, computeStats, eventCash, liveBoosts, minOwned, TAP_RESEARCH, tapValue } from './stats';
 import type {
   BuyMode,
   DerivedStats,
@@ -35,6 +45,11 @@ const AUTOSAVE_MS = 5000;
 const NOTIFY_MS = 100;
 const STORY_CHECK_MS = 250;
 const MAX_OFFLINE_SECONDS = 7 * 24 * 3600;
+/** Seconds between two auto-buyer passes. */
+const AUTO_BUY_SECONDS = 0.5;
+/** A level may cost at most this share of the cash, so the auto-buyer never blocks saving for bigger goals. */
+export const AUTO_BUY_CASH_SHARE = 0.5;
+const AUTO_BUY_MAX_LEVELS = 200;
 
 export interface BuyInfo {
   qty: number;
@@ -65,6 +80,19 @@ function cheapestWithin<T extends { cost: number }>(items: T[], cash: number): T
   return picked;
 }
 
+/** Same rule for Cash upgrades, which may need RP too. One that only lacks RP is skipped, not a stop. */
+function upgradesWithin(items: UpgradeDef[], cash: number, research: number): UpgradeDef[] {
+  const picked: UpgradeDef[] = [];
+  for (const u of [...items].sort(byUpgradeCost)) {
+    if (cash < u.cost) break;
+    if (!canAffordUpgrade(u, cash, research)) continue;
+    cash -= u.cost;
+    research -= u.researchCost ?? 0;
+    picked.push(u);
+  }
+  return picked;
+}
+
 export class GameStore {
   state: GameState;
   stats: DerivedStats;
@@ -80,6 +108,7 @@ export class GameStore {
   private lastStoryCheck = 0;
   private rafId = 0;
   private lastFrame = 0;
+  private autoBuyClock = 0;
 
   constructor() {
     const loaded = loadFromStorage();
@@ -154,8 +183,24 @@ export class GameStore {
     if (countsForMissions) this.trackMission('earn_cash', a);
   }
 
+  private gainResearch(amount: number): void {
+    const a = safeNum(amount);
+    const s = this.state;
+    s.research = safeNum(s.research + a);
+    s.totalResearch = safeNum(s.totalResearch + a);
+  }
+
   tick(dt: number, now = Date.now()): void {
     if (!(dt > 0)) return;
+    this.advance(dt, now);
+    this.autoBuyClock += dt;
+    if (this.autoBuyClock >= AUTO_BUY_SECONDS) {
+      this.autoBuyClock = 0;
+      this.autoBuy();
+    }
+  }
+
+  private advance(dt: number, now: number): void {
     const s = this.state;
     s.playTime += dt;
     const expired = s.activeBoosts.filter((b) => b.endsAt <= now);
@@ -181,7 +226,7 @@ export class GameStore {
     for (let i = 0; i < s.businesses.length; i++) {
       const b = s.businesses[i];
       if (b.owned <= 0) continue;
-      const { cycle, profit } = stats.biz[i];
+      const { cycle, profit, research } = stats.biz[i];
       if (!(cycle > 0)) continue;
       if (b.manager) {
         b.progress += dt / cycle;
@@ -191,6 +236,7 @@ export class GameStore {
           if (!Number.isFinite(b.progress) || b.progress < 0) b.progress = 0;
           const amount = profit * cycles;
           this.earn(amount);
+          this.gainResearch(research * cycles);
           this.events.emit({ type: 'earn', biz: i, amount, cycles });
         }
       } else if (b.running) {
@@ -199,6 +245,7 @@ export class GameStore {
           b.progress = 0;
           b.running = false;
           this.earn(profit);
+          this.gainResearch(research);
           this.events.emit({ type: 'earn', biz: i, amount: profit, cycles: 1 });
         }
       }
@@ -211,12 +258,14 @@ export class GameStore {
     if (elapsed < 5) return;
     const stats = computeStats(s);
     let earned = stats.totalPerSec * elapsed;
+    let research = stats.researchPerSec * elapsed;
     // Finish manual cycles that were in progress when the game was closed.
     s.businesses.forEach((b, i) => {
       if (!b.manager && b.running && b.owned > 0) {
         const remaining = (1 - b.progress) * stats.biz[i].cycle;
         if (elapsed >= remaining) {
           earned += stats.biz[i].profit;
+          research += stats.biz[i].research;
           b.running = false;
           b.progress = 0;
         } else {
@@ -224,10 +273,13 @@ export class GameStore {
         }
       }
     });
-    earned = safeNum(earned);
+    const { offline } = metaBonuses(s.metaUpgrades);
+    earned = safeNum(earned * offline);
+    research = safeNum(research * offline);
+    this.gainResearch(research);
     if (earned > 0) {
       this.earn(earned, false);
-      if (elapsed >= 30) this.offline = { seconds: elapsed, earned };
+      if (elapsed >= 30) this.offline = { seconds: elapsed, earned, research };
     }
     s.lastSaved = Date.now();
   }
@@ -243,7 +295,7 @@ export class GameStore {
     let changed = false;
     for (const ch of CHAPTERS) {
       if (s.chapters.includes(ch.id)) continue;
-      if (!ch.check(s)) break; // chapters unlock in order
+      if (!chapterReady(ch, s)) break; // chapters unlock in order
       s.chapters.push(ch.id);
       changed = true;
       this.events.emit({ type: 'chapter', id: ch.id });
@@ -292,13 +344,20 @@ export class GameStore {
 
   /** Cash one diorama tap would award right now. */
   tapValue(): number {
-    return safeNum(tapValue(this.stats) * boostMultiplier(this.state.activeBoosts, 'tap'));
+    const s = this.state;
+    return safeNum(tapValue(this.stats) * boostMultiplier(s.activeBoosts, 'tap') * metaBonuses(s.metaUpgrades).tap);
+  }
+
+  /** RP one diorama tap would award right now. */
+  tapResearch(): number {
+    return safeNum(TAP_RESEARCH * this.stats.researchMult * metaBonuses(this.state.metaUpgrades).tap);
   }
 
   /** Active income: tap the empire diorama. Returns the amount earned. */
   tapDiorama(): number {
     const amount = this.tapValue();
     this.earn(amount);
+    this.gainResearch(this.tapResearch());
     this.trackMission('diorama_taps');
     this.sfx('click');
     this.notify();
@@ -352,6 +411,11 @@ export class GameStore {
     ];
   }
 
+  /** An event outcome with the permanent boost duration bonus applied. */
+  private withMeta(outcome: EventOutcome): EventOutcome {
+    return extendBoosts(outcome, metaBonuses(this.state.metaUpgrades).eventDuration);
+  }
+
   /** Pay out an outcome: cash now, plus timed boosts. */
   private applyOutcome(ev: DioramaEvent, outcome: EventOutcome, now: number): number {
     const cash = outcome.cashSeconds ? eventCash(computeStats(this.state, now), outcome.cashSeconds) : 0;
@@ -370,8 +434,9 @@ export class GameStore {
   resolveInstantEvent(id: string, now = Date.now()): EventResult | null {
     const ev = DIORAMA_EVENT_MAP.get(id);
     if (!ev || ev.type !== 'instant') return null;
-    const cash = this.applyOutcome(ev, ev.outcome, now);
-    this.toast(this.outcomeText(ev, ev.outcome, cash), 'good');
+    const outcome = this.withMeta(ev.outcome);
+    const cash = this.applyOutcome(ev, outcome, now);
+    this.toast(this.outcomeText(ev, outcome, cash), 'good');
     this.sfx('event');
     this.notify();
     this.save();
@@ -388,7 +453,7 @@ export class GameStore {
     const ev = DIORAMA_EVENT_MAP.get(id);
     if (!ev || ev.type !== 'dilemma') return null;
     const success = choice === 'safe' || rng() < ev.risk.chance;
-    const outcome = choice === 'safe' ? ev.safe.outcome : success ? ev.risk.success : ev.risk.failure;
+    const outcome = this.withMeta(choice === 'safe' ? ev.safe.outcome : success ? ev.risk.success : ev.risk.failure);
     const cash = this.applyOutcome(ev, outcome, now);
     this.toast(this.outcomeText(ev, outcome, cash), !success ? 'error' : choice === 'risk' ? 'milestone' : 'good');
     this.sfx(!success ? 'fail' : choice === 'risk' ? 'jackpot' : 'event');
@@ -398,34 +463,42 @@ export class GameStore {
   }
 
   buyInfo(i: number, mode: BuyMode = this.state.buyMode): BuyInfo {
-    const def = BUSINESSES[i];
+    const { coef } = BUSINESSES[i];
+    const base = businessBaseCost(i, this.state.metaUpgrades);
     const owned = this.state.businesses[i].owned;
     const cash = this.state.cash;
     if (mode === 'max') {
-      const qty = maxAffordable(def.baseCost, def.coef, owned, cash);
-      if (qty <= 0) return { qty: 1, cost: bulkCost(def.baseCost, def.coef, owned, 1), affordable: false };
-      return { qty, cost: bulkCost(def.baseCost, def.coef, owned, qty), affordable: true };
+      const qty = maxAffordable(base, coef, owned, cash);
+      if (qty <= 0) return { qty: 1, cost: bulkCost(base, coef, owned, 1), affordable: false };
+      return { qty, cost: bulkCost(base, coef, owned, qty), affordable: true };
     }
-    const cost = bulkCost(def.baseCost, def.coef, owned, mode);
+    const cost = bulkCost(base, coef, owned, mode);
     return { qty: mode, cost, affordable: Number.isFinite(cost) && cost <= cash };
   }
 
   buyBusiness(i: number): void {
     const info = this.buyInfo(i);
-    const s = this.state;
     if (!info.affordable || info.qty <= 0) {
       this.sfx('error');
       return;
     }
+    this.sfx('buy');
+    this.addLevels(i, info.qty, info.cost);
+    this.notify();
+    this.checkStory(false);
+  }
+
+  /** Pay for `qty` levels and celebrate the milestones they reach. */
+  private addLevels(i: number, qty: number, cost: number): void {
+    const s = this.state;
     const b = s.businesses[i];
     const before = b.owned;
     const minBefore = minOwned(s);
-    s.cash = Math.max(0, s.cash - info.cost);
-    b.owned += info.qty;
+    s.cash = Math.max(0, s.cash - cost);
+    b.owned += qty;
     for (const m of this.missions.slots) {
       if (m.type === 'buy_business' && m.bizId === i) m.progress = Math.min(m.target, Math.max(m.progress, b.owned));
     }
-    this.sfx('buy');
     if (before === 0) this.toast(`${BUSINESSES[i].name} sbloccato!`, 'good');
 
     for (const m of BUSINESS_MILESTONES) {
@@ -439,14 +512,59 @@ export class GameStore {
     const minAfter = minOwned(s);
     for (const m of ALL_MILESTONES) {
       if (minBefore < m.threshold && minAfter >= m.threshold) {
-        const text = `Tutti i Business ${m.threshold}: ${milestoneLabel(m)} globale!`;
+        const text = `Tutti i Business I–VI a ${m.threshold}: ${milestoneLabel(m)} globale!`;
         this.events.emit({ type: 'milestone', biz: null, text });
         this.toast(text, 'milestone');
         this.sfx('milestone');
       }
     }
+  }
+
+  // ---------------- auto-buyer ----------------
+  get autoBuyUnlocked(): boolean {
+    return metaBonuses(this.state.metaUpgrades).autoBuy;
+  }
+
+  toggleAutoBuy(): void {
+    if (!this.autoBuyUnlocked) return;
+    this.state.autoBuyEnabled = !this.state.autoBuyEnabled;
+    this.sfx('click');
     this.notify();
-    this.checkStory(false);
+    this.save();
+  }
+
+  /**
+   * One auto-buyer pass: buy single levels, best payback first, while a level costs at most half of the cash.
+   * A business not owned yet is unlocked as soon as the cash covers it. Returns the levels bought.
+   */
+  autoBuy(): number {
+    const s = this.state;
+    if (!s.autoBuyEnabled || !this.autoBuyUnlocked) return 0;
+    const lastOwned = s.businesses.reduce((last, b, i) => (b.owned > 0 ? i : last), 0);
+    const reach = BUSINESSES.slice(0, lastOwned + 2).map((def) => ({ def, base: businessBaseCost(def.id, s.metaUpgrades) }));
+    let bought = 0;
+    while (bought < AUTO_BUY_MAX_LEVELS) {
+      let best = -1;
+      let bestCost = 0;
+      let bestScore = 0;
+      for (const { def, base } of reach) {
+        const { owned } = s.businesses[def.id];
+        const cost = bulkCost(base, def.coef, owned, 1);
+        if (cost > s.cash * (owned > 0 ? AUTO_BUY_CASH_SHARE : 1)) continue;
+        const { profitMult, cycle } = this.stats.biz[def.id];
+        const score = owned > 0 ? (def.revenue * profitMult) / (cycle * cost) : Infinity;
+        if (score > bestScore) {
+          best = def.id;
+          bestCost = cost;
+          bestScore = score;
+        }
+      }
+      if (best < 0) break;
+      this.addLevels(best, 1, bestCost);
+      bought++;
+    }
+    if (bought > 0) this.notify();
+    return bought;
   }
 
   // ---------------- managers ----------------
@@ -512,11 +630,12 @@ export class GameStore {
     const u = CASH_UPGRADE_MAP.get(id);
     const s = this.state;
     if (!u || s.cashUpgrades.includes(id)) return;
-    if (s.cash < u.cost) {
+    if (!canAffordUpgrade(u, s.cash, s.research)) {
       this.sfx('error');
       return;
     }
     s.cash -= u.cost;
+    s.research -= u.researchCost ?? 0;
     s.cashUpgrades.push(id);
     this.trackMission('buy_upgrade');
     this.sfx('buy');
@@ -528,10 +647,10 @@ export class GameStore {
   /** Cash upgrades that buyAllAffordableUpgrades() would buy right now. */
   buyableCashUpgrades(): UpgradeDef[] {
     const s = this.state;
-    return cheapestWithin(CASH_UPGRADES.filter((u) => !s.cashUpgrades.includes(u.id)), s.cash);
+    return upgradesWithin(CASH_UPGRADES.filter((u) => !s.cashUpgrades.includes(u.id)), s.cash, s.research);
   }
 
-  /** Buy every Cash upgrade the cash can pay for, cheapest first. Never spends Angels. Returns how many were bought. */
+  /** Buy every Cash upgrade that cash and RP can pay for, cheapest first. Never spends Angels. Returns how many were bought. */
   buyAllAffordableUpgrades(): number {
     const s = this.state;
     const buys = this.buyableCashUpgrades();
@@ -539,6 +658,7 @@ export class GameStore {
     if (n === 0) return 0;
     for (const u of buys) {
       s.cash -= u.cost;
+      s.research -= u.researchCost ?? 0;
       s.cashUpgrades.push(u.id);
       this.trackMission('buy_upgrade');
     }
@@ -568,7 +688,7 @@ export class GameStore {
 
   affordableUpgrades(): number {
     const s = this.state;
-    const cash = CASH_UPGRADES.filter((u) => !s.cashUpgrades.includes(u.id) && s.cash >= u.cost).length;
+    const cash = CASH_UPGRADES.filter((u) => !s.cashUpgrades.includes(u.id) && canAffordUpgrade(u, s.cash, s.research)).length;
     const angel = ANGEL_UPGRADES.filter((u) => !s.angelUpgrades.includes(u.id) && s.angels >= u.cost).length;
     return cash + angel;
   }
@@ -578,6 +698,31 @@ export class GameStore {
     return claimableAngels(this.state.totalEarnings, this.state.angelsClaimed);
   }
 
+  /** Frammenti di Singolarità the next Prestige awards; 0 while there is nothing to prestige for. */
+  claimableShards(): number {
+    if (this.claimable() <= 0) return 0;
+    const s = this.state;
+    return claimableShards(s.totalEarnings, getEraFromStory(s.chapters), s.totalShards);
+  }
+
+  /** Spend shards on a permanent meta-node. Returns false when locked, owned or too expensive. */
+  buyMetaUpgrade(id: string): boolean {
+    const node = META_NODE_MAP.get(id);
+    const s = this.state;
+    if (!node || metaNodeState(node, s.metaUpgrades, s.shards) !== 'affordable') {
+      this.sfx('error');
+      return false;
+    }
+    s.shards -= node.cost;
+    s.metaUpgrades.push(id);
+    if (node.effect.kind === 'autoBuy') s.autoBuyEnabled = true;
+    this.sfx('jackpot');
+    this.toast(`Meta-Albero: ${node.name} (${node.effectLabel})`, 'angel');
+    this.notify();
+    this.save();
+    return true;
+  }
+
   prestige(): void {
     const s = this.state;
     const gain = this.claimable();
@@ -585,10 +730,16 @@ export class GameStore {
       this.sfx('error');
       return;
     }
+    const shardGain = this.claimableShards();
+    const meta = metaBonuses(s.metaUpgrades);
+    s.shards += shardGain;
+    s.totalShards += shardGain;
     s.angels += gain;
     s.angelsClaimed += gain;
     s.prestiges += 1;
-    s.cash = 0;
+    // The seed cash is not an earning: it must not count towards Angels.
+    s.cash = meta.seedCash;
+    s.research = Math.floor(s.research * meta.keepResearch) + meta.seedResearch;
     s.sessionEarnings = 0;
     s.businesses = freshBusinesses();
     s.cashUpgrades = [];
@@ -601,7 +752,7 @@ export class GameStore {
     });
     this.sfx('prestige');
     this.events.emit({ type: 'prestige', angels: gain });
-    this.toast(`+${gain.toLocaleString('it-IT')} Angeli Investitori!`, 'angel');
+    this.toast(`+${formatNumber(gain, 0)} Angeli e +${formatNumber(shardGain, 0)} ✦ Frammenti!`, 'angel');
     this.notify();
     this.checkStory(false);
     this.save();

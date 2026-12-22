@@ -23,7 +23,7 @@ export function EmpireTab({ game, onOpenStory }: { game: GameStore; onOpenStory?
       <EmpireDiorama game={game} onOpenStory={onOpenStory} />
       <MissionsBar game={game} />
       <div className="all-ms pixel-box">
-        <span className="all-ms-title">TUTTI I BUSINESS</span>
+        <span className="all-ms-title">TUTTI I BUSINESS · ERE I–VI</span>
         {allNext.milestone ? (
           <>
             <div className="ms-bar wide">
@@ -42,6 +42,22 @@ export function EmpireTab({ game, onOpenStory }: { game: GameStore; onOpenStory?
           <span className="ms-label">Tutti i traguardi globali raggiunti!</span>
         )}
       </div>
+
+      {game.autoBuyUnlocked && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={s.autoBuyEnabled}
+          className={`auto-buy pixel-box ${s.autoBuyEnabled ? 'on' : ''}`}
+          onClick={() => game.toggleAutoBuy()}
+        >
+          <span className="auto-buy-text">
+            <span className="all-ms-title">AUTO-BUYER</span>
+            <span className="ms-label">Compra i livelli più redditizi, mai oltre metà della cassa</span>
+          </span>
+          <span className="auto-buy-state">{s.autoBuyEnabled ? 'ON' : 'OFF'}</span>
+        </button>
+      )}
 
       <div className="biz-grid">
         {visible.map((b) => (

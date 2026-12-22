@@ -1,6 +1,7 @@
 import { useRef } from 'react';
-import { describeOutcome } from '../data/dioramaEvents';
-import type { DilemmaEvent } from '../data/dioramaEvents';
+import { describeOutcome, extendBoosts } from '../data/dioramaEvents';
+import type { DilemmaEvent, EventOutcome } from '../data/dioramaEvents';
+import { metaBonuses } from '../data/metaTree';
 import { stageForEarnings } from '../data/protagonist';
 import { formatMoney } from '../engine/format';
 import { eventCash } from '../engine/stats';
@@ -22,6 +23,8 @@ export function DilemmaModal({ game, event, onChoose }: Props) {
   const chosen = useRef(false);
   const stage = stageForEarnings(game.state.totalEarnings);
   const cash = (seconds: number) => formatMoney(eventCash(game.stats, seconds));
+  const { eventDuration } = metaBonuses(game.state.metaUpgrades);
+  const describe = (o: EventOutcome) => describeOutcome(extendBoosts(o, eventDuration), cash);
   const pct = Math.round(event.risk.chance * 100);
 
   const choose = (choice: 'safe' | 'risk') => {
@@ -44,15 +47,15 @@ export function DilemmaModal({ game, event, onChoose }: Props) {
       >
         <button type="button" className="arcade-btn green" autoFocus onClick={() => choose('safe')}>
           <span>{event.safe.label}</span>
-          <span className="dilemma-odds">Sicuro: {describeOutcome(event.safe.outcome, cash)}</span>
+          <span className="dilemma-odds">Sicuro: {describe(event.safe.outcome)}</span>
         </button>
         <button type="button" className="arcade-btn magenta" onClick={() => choose('risk')}>
           <span>{event.risk.label}</span>
           <span className="dilemma-odds">
-            {pct}%: {describeOutcome(event.risk.success, cash)}
+            {pct}%: {describe(event.risk.success)}
           </span>
           <span className="dilemma-odds">
-            {100 - pct}%: {describeOutcome(event.risk.failure, cash)}
+            {100 - pct}%: {describe(event.risk.failure)}
           </span>
         </button>
       </div>

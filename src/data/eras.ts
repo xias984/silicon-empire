@@ -1,11 +1,12 @@
-import { CHAPTERS, ChapterDef } from './story';
+import { CHAPTERS, ChapterDef, chapterRequirement } from './story';
 
 /**
- * The 6 Eras of SILICON EMPIRE, driven purely by Marco's Story progression.
+ * The 9 Eras of SILICON EMPIRE, driven purely by Marco's Story progression.
+ * VII-IX ("Oltre la Singolarità") open with chapters that also ask for a number of Prestiges.
  * Derived from `state.chapters` (already persisted): no new save fields.
  */
 export interface EraDef {
-  /** 1..6 */
+  /** 1..9 */
   id: number;
   roman: string;
   name: string;
@@ -90,21 +91,54 @@ export const ERAS: EraDef[] = [
     visual: 'Osservatorio cosmico: stella, anelli Dyson e raggi di plasma verso i piloni collettori.',
     color: '#ffd24a',
   },
+  {
+    id: 7,
+    roman: 'VII',
+    name: 'Rete Interstellare',
+    short: 'RETE INTERSTELLARE',
+    chapters: [11, 12],
+    unlockChapter: 11,
+    subtitle: 'Oltre la Singolarità: le stelle diventano nodi, la luce diventa un cavo di rete.',
+    visual: 'Vortice wormhole, relè quantici ciano e oro e navi a curvatura sui ponti di luce.',
+    color: '#7da2ff',
+  },
+  {
+    id: 8,
+    roman: 'VIII',
+    name: 'Cervello Matrioshka',
+    short: 'CERVELLO MATRIOSHKA',
+    chapters: [13, 14],
+    unlockChapter: 13,
+    subtitle: 'Una stella racchiusa in gusci che pensano, uno dentro l\u2019altro.',
+    visual: 'Gusci computazionali concentrici, onde di dati quantici e anelli di luce neurale.',
+    color: '#c58bff',
+  },
+  {
+    id: 9,
+    roman: 'IX',
+    name: 'Simulazione Universale',
+    short: 'SIMULAZIONE UNIVERSALE',
+    chapters: [15],
+    unlockChapter: 15,
+    subtitle: 'Marco osserva la realtà dall\u2019esterno. E la realtà, per educazione, saluta.',
+    visual: 'Reticolo di universi olografici, galassie in miniatura e pioggia di codice cosmico.',
+    color: '#5dffb0',
+  },
 ];
 
 export const ERA_COUNT = ERAS.length;
-export const FINAL_ERA_TAGLINE = 'Era finale: l\u2019impero brilla attorno a una stella. Continua a cliccare.';
+export const FINAL_ERA_TAGLINE = 'Era finale: ogni universo gira sui tuoi server. Continua a cliccare.';
 
 export function getEra(id: number): EraDef {
   return ERAS[Math.min(ERA_COUNT, Math.max(1, Math.floor(id) || 1)) - 1];
 }
 
-/** Era (1..6) a chapter belongs to. Unknown ids fall back to Era I. */
+/** Era (1..9) a chapter belongs to. Unknown ids fall back to Era I. */
 export function getEraForChapter(chapterId: number): EraDef {
   return ERAS.find((e) => e.chapters.includes(chapterId)) ?? ERAS[0];
 }
 
-/** Active era (1..6), based strictly on unlocked story chapters. */
+/** Active era (1..9), based strictly on unlocked story chapters. */
 export function getEraFromStory(unlockedChapters: readonly number[]): number {
   let era = 1;
   for (const e of ERAS) if (unlockedChapters.includes(e.unlockChapter)) era = Math.max(era, e.id);
@@ -114,15 +148,17 @@ export function getEraFromStory(unlockedChapters: readonly number[]): number {
 export interface NextEraInfo {
   era: EraDef;
   chapter: ChapterDef;
-  /** Objective required to unlock the chapter that opens the era. */
+  /** Everything required to unlock the chapter that opens the era, Prestiges included. */
   condition: string;
+  /** Prestiges required by that chapter; 0 when it has no such gate. */
+  minPrestiges: number;
 }
 
-/** Next era and the chapter + condition that unlocks it, or null at Era VI. */
+/** Next era and the chapter + condition that unlocks it, or null at Era IX. */
 export function getNextEraInfo(unlockedChapters: readonly number[]): NextEraInfo | null {
   const current = getEraFromStory(unlockedChapters);
   if (current >= ERA_COUNT) return null;
   const era = ERAS[current];
   const chapter = CHAPTERS.find((c) => c.id === era.unlockChapter)!;
-  return { era, chapter, condition: chapter.objective };
+  return { era, chapter, condition: chapterRequirement(chapter), minPrestiges: chapter.minPrestiges ?? 0 };
 }

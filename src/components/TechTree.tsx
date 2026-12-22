@@ -17,11 +17,13 @@ import {
   techUpgrade,
 } from '../data/techTree';
 import { getEra, getEraFromStory } from '../data/eras';
-import { formatMoney } from '../engine/format';
+import { byUpgradeCost } from '../data/upgrades';
+import { formatMoney, formatNumber } from '../engine/format';
 import { GameStore } from '../engine/store';
-import { ICON_LOCK } from '../sprites/icons';
+import { ICON_BRAIN, ICON_LOCK } from '../sprites/icons';
 import { AngelIcon, BusinessIcon } from '../sprites/Portraits';
 import { PixelIcon } from './PixelIcon';
+import { UpgradeCost } from './UpgradeCost';
 
 // Canvas geometry (px). Even numbers keep 4px strokes on whole pixels.
 const COL_W = 116;
@@ -50,19 +52,20 @@ function TechIcon({ node, size }: { node: TechNode; size: number }) {
   const e = u.effect;
   if (e.kind === 'biz' && e.ids.length === 1) return <BusinessIcon id={e.ids[0]} size={size} />;
   if (e.kind === 'angelEff') return <AngelIcon size={size} />;
+  if (e.kind === 'research') return <PixelIcon grid={ICON_BRAIN} size={Math.round(size * 0.8)} />;
   return <span className="tt-glyph">{e.kind === 'global' ? `x${e.mult}` : '★'}</span>;
 }
 
 /** Default focus: cheapest affordable node, else cheapest available, else the root. */
-function frontierNode(owned: readonly string[], cash: number, branch?: string): TechNode {
+function frontierNode(owned: readonly string[], cash: number, research: number, branch?: string): TechNode {
   const pool = TECH_NODES.filter((n) => n.id !== TECH_ROOT_ID && (!branch || n.branch === branch));
-  const byCost = (a: TechNode, b: TechNode) => (techUpgrade(a)?.cost ?? 0) - (techUpgrade(b)?.cost ?? 0);
+  const byCost = (a: TechNode, b: TechNode) => byUpgradeCost(techUpgrade(a)!, techUpgrade(b)!);
   for (const want of ['affordable', 'available'] as TechNodeState[]) {
-    const hit = pool.filter((n) => techNodeState(n, owned, cash) === want).sort(byCost)[0];
+    const hit = pool.filter((n) => techNodeState(n, owned, cash, research) === want).sort(byCost)[0];
     if (hit) return hit;
   }
   if (branch) {
-    const locked = pool.find((n) => techNodeState(n, owned, cash) === 'locked');
+    const locked = pool.find((n) => techNodeState(n, owned, cash, research) === 'locked');
     return locked ?? pool[pool.length - 1];
   }
   return TECH_NODE_MAP.get(TECH_ROOT_ID)!;
@@ -71,7 +74,7 @@ function frontierNode(owned: readonly string[], cash: number, branch?: string): 
 export function TechTree({ game }: { game: GameStore }) {
   const s = game.state;
   const owned = s.cashUpgrades;
-  const cash = s.cash;
+  const { cash, research } = s;
   const viewport = useRef<HTMLDivElement>(null);
   const [selId, setSelId] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -81,8 +84,8 @@ export function TechTree({ game }: { game: GameStore }) {
   const pageScroll = useRef(0);
 
   const storyEra = getEraFromStory(s.chapters ?? []);
-  const states = new Map(TECH_NODES.map((n) => [n.id, techNodeState(n, owned, cash)]));
-  const selected = (selId && TECH_NODE_MAP.get(selId)) || frontierNode(owned, cash);
+  const states = new Map(TECH_NODES.map((n) => [n.id, techNodeState(n, owned, cash, research)]));
+  const selected = (selId && TECH_NODE_MAP.get(selId)) || frontierNode(owned, cash, research);
   const selState = states.get(selected.id)!;
 
   const scrollToNode = (n: TechNode, smooth: boolean) => {
@@ -147,8 +150,8 @@ export function TechTree({ game }: { game: GameStore }) {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [fullscreen, toggleFullscreen]);
 
-  const focusBranch =(branchId: string) => {
-    const n = frontierNode(owned, cash, branchId);
+  const focusBranch = (branchId: string) => {
+    const n = frontierNode(owned, cash, research, branchId);
     setSelId(n.id);
     scrollToNode(n, true);
   };
@@ -181,6 +184,7 @@ export function TechTree({ game }: { game: GameStore }) {
             <span className="tt-fs-cash">
               <span className="amber">{formatMoney(cash)}</span>
               <span className="green">{formatMoney(game.stats.totalPerSec)}/sec</span>
+              <span className="cyan">{formatNumber(Math.floor(research), 0)} RP</span>
             </span>
           )}
           <button
@@ -265,6 +269,7 @@ export function TechTree({ game }: { game: GameStore }) {
                 </span>
                 <span className="tt-node-label">{n.label}</span>
                 {st === 'affordable' && <span className="tt-dot" aria-hidden />}
+                {st !== 'unlocked' && !!techUpgrade(n)?.researchCost && <span className="tt-rp-tag" aria-hidden>RP</span>}
                 {st === 'unlocked' && n.id !== TECH_ROOT_ID && (
                   <span className="tt-check" aria-hidden>
                     ✔
@@ -287,11 +292,17 @@ export function TechTree({ game }: { game: GameStore }) {
 }
 
 function TechDetail({ game, node, state }: { game: GameStore; node: TechNode; state: TechNodeState }) {
-  const cash = game.state.cash;
+  const { cash, research } = game.state;
   const branch = node.branch ? TECH_BRANCH_MAP.get(node.branch)! : null;
   const u = techUpgrade(node);
   const parent = node.parent ? TECH_NODE_MAP.get(node.parent) : undefined;
   const isRoot = node.id === TECH_ROOT_ID;
+  const missing = u
+    ? [
+        cash < u.cost && formatMoney(u.cost - cash),
+        research < (u.researchCost ?? 0) && `${formatNumber(Math.ceil(u.researchCost! - research), 0)} RP`,
+      ].filter(Boolean)
+    : [];
   const era = getEra(techNodeEra(node));
   const eraReached = getEraFromStory(game.state.chapters ?? []) >= era.id;
 
@@ -323,7 +334,9 @@ function TechDetail({ game, node, state }: { game: GameStore; node: TechNode; st
         {u && (
           <div className="tt-cost">
             <span className="label small">COSTO</span>
-            <strong>{formatMoney(u.cost)}</strong>
+            <strong>
+              <UpgradeCost u={u} />
+            </strong>
           </div>
         )}
       </div>
@@ -346,7 +359,7 @@ function TechDetail({ game, node, state }: { game: GameStore; node: TechNode; st
         >
           <span>SBLOCCA</span>
           <span className="buy-cost">
-            {state === 'affordable' ? formatMoney(u.cost) : `Mancano ${formatMoney(u.cost - cash)}`}
+            {state === 'affordable' ? <UpgradeCost u={u} /> : `Mancano ${missing.join(' e ')}`}
           </span>
         </button>
       )}
