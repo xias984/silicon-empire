@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { ACHIEVEMENTS } from '../data/achievements';
 import { stageForEarnings } from '../data/protagonist';
 import { formatMoney, formatNumber, formatPercent } from '../engine/format';
 import { GameStore } from '../engine/store';
@@ -13,9 +14,10 @@ interface Props {
   game: GameStore;
   onSettings: () => void;
   onGoPrestige: () => void;
+  onAchievements: () => void;
 }
 
-export function TopBar({ game, onSettings, onGoPrestige }: Props) {
+export function TopBar({ game, onSettings, onGoPrestige, onAchievements }: Props) {
   const headerRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const el = headerRef.current;
@@ -80,18 +82,30 @@ export function TopBar({ game, onSettings, onGoPrestige }: Props) {
           </button>
         </div>
 
-        <div className="buy-modes" role="radiogroup" aria-label="Quantità di acquisto">
-          {MODES.map((m) => (
-            <button
-              key={m}
-              role="radio"
-              aria-checked={s.buyMode === m}
-              className={`mode-btn ${s.buyMode === m ? 'active' : ''}`}
-              onClick={() => game.setBuyMode(m)}
-            >
-              {m === 'max' ? 'MAX' : `${m}x`}
-            </button>
-          ))}
+        <div className="buy-row">
+          <div className="buy-modes" role="radiogroup" aria-label="Quantità di acquisto">
+            {MODES.map((m) => (
+              <button
+                key={m}
+                role="radio"
+                aria-checked={s.buyMode === m}
+                className={`mode-btn ${s.buyMode === m ? 'active' : ''}`}
+                onClick={() => game.setBuyMode(m)}
+              >
+                {m === 'max' ? 'MAX' : `${m}x`}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="ach-btn"
+            onClick={onAchievements}
+            aria-haspopup="dialog"
+            aria-label={`Sala dei Traguardi: ${s.unlockedAchievements.length} su ${ACHIEVEMENTS.length} sbloccati`}
+            title="Sala dei Traguardi"
+          >
+            🏆 {s.unlockedAchievements.length}/{ACHIEVEMENTS.length}
+          </button>
         </div>
       </div>
     </header>

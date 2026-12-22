@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useGame } from './engine/store';
+import { AchievementsModal } from './components/AchievementsModal';
 import { BottomNav, TabId } from './components/BottomNav';
 import { DialogueModal } from './components/DialogueModal';
 import { EmpireTab } from './components/EmpireTab';
@@ -16,6 +17,7 @@ export function App() {
   const game = useGame();
   const [tab, setTab] = useState<TabId>('empire');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [achievementsOpen, setAchievementsOpen] = useState(false);
   const [replay, setReplay] = useState<number | null>(null);
 
   useEffect(() => {
@@ -47,6 +49,16 @@ export function App() {
   const openStory = useCallback(() => changeTab('story'), [changeTab]);
   const openPrestige = useCallback(() => changeTab('prestige'), [changeTab]);
 
+  const toggleAchievements = useCallback(
+    (open: boolean) => {
+      setAchievementsOpen(open);
+      game.sfx('click');
+    },
+    [game]
+  );
+  const openAchievements = useCallback(() => toggleAchievements(true), [toggleAchievements]);
+  const closeAchievements = useCallback(() => toggleAchievements(false), [toggleAchievements]);
+
   const s = game.state;
   const claimable = game.claimable();
   const badges = {
@@ -62,7 +74,12 @@ export function App() {
 
   return (
     <div className={`app ${s.settings.crt ? 'crt-on' : ''}`}>
-      <TopBar game={game} onSettings={() => setSettingsOpen(true)} onGoPrestige={openPrestige} />
+      <TopBar
+        game={game}
+        onSettings={() => setSettingsOpen(true)}
+        onGoPrestige={openPrestige}
+        onAchievements={openAchievements}
+      />
       <main className="content">
         {tab === 'empire' && <EmpireTab game={game} onOpenStory={openStory} />}
         {tab === 'managers' && <ManagersTab game={game} />}
@@ -72,6 +89,8 @@ export function App() {
       </main>
       <BottomNav tab={tab} onChange={changeTab} badges={badges} />
       <ToastBanner game={game} />
+
+      {achievementsOpen && <AchievementsModal game={game} onClose={closeAchievements} />}
 
       {game.offline && <OfflineModal game={game} report={game.offline} onClose={() => game.dismissOffline()} />}
       {!game.offline && dialogueId !== null && (

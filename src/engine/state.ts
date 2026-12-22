@@ -1,3 +1,4 @@
+import { ACHIEVEMENT_MAP } from '../data/achievements';
 import { BUSINESSES } from '../data/businesses';
 import { createMissions, sanitizeMissions } from '../data/missions';
 import { META_NODE_MAP } from '../data/metaTree';
@@ -16,6 +17,11 @@ export function freshBusinesses(): BusinessState[] {
     running: false,
     manager: false,
   }));
+}
+
+/** Counters that restart with every run. */
+export function freshRun(now = Date.now()) {
+  return { runTaps: 0, runManagersHired: 0, runStartAt: now, runRpEarned: 0, runUntracked: false };
 }
 
 export function createInitialState(now = Date.now(), rng: () => number = Math.random): GameState {
@@ -46,6 +52,10 @@ export function createInitialState(now = Date.now(), rng: () => number = Math.ra
     totalShards: 0,
     metaUpgrades: [],
     autoBuyEnabled: false,
+    unlockedAchievements: [],
+    totalTaps: 0,
+    totalEventsCompleted: 0,
+    ...freshRun(now),
   };
   s.missions = createMissions(s, rng);
   return s;
@@ -112,10 +122,12 @@ export function sanitizeState(raw: unknown, rng: () => number = Math.random): Ga
   const angelsClaimed = num(r.version, 1) < 2 ? migrateAngelsClaimed(Math.max(angels, claimedRaw)) : claimedRaw;
   const research = num(r.research);
   const shards = Math.floor(num(r.shards));
+  const sessionEarnings = num(r.sessionEarnings);
+  const now = Date.now();
   const s: GameState = {
     version: SAVE_VERSION,
     cash: num(r.cash),
-    sessionEarnings: num(r.sessionEarnings),
+    sessionEarnings,
     totalEarnings: num(r.totalEarnings),
     angels,
     angelsClaimed,
@@ -139,6 +151,14 @@ export function sanitizeState(raw: unknown, rng: () => number = Math.random): Ga
     totalShards: Math.max(shards, Math.floor(num(r.totalShards))),
     metaUpgrades: uniqStrings(r.metaUpgrades, (id) => META_NODE_MAP.has(id)),
     autoBuyEnabled: bool(r.autoBuyEnabled, false),
+    unlockedAchievements: uniqStrings(r.unlockedAchievements, (id) => ACHIEVEMENT_MAP.has(id)),
+    totalTaps: Math.floor(num(r.totalTaps)),
+    totalEventsCompleted: Math.floor(num(r.totalEventsCompleted)),
+    runTaps: Math.floor(num(r.runTaps)),
+    runManagersHired: Math.floor(num(r.runManagersHired)),
+    runStartAt: Math.min(now, num(r.runStartAt, now)),
+    runRpEarned: num(r.runRpEarned),
+    runUntracked: bool(r.runUntracked, r.runStartAt === undefined && sessionEarnings > 0),
   };
   s.missions = sanitizeMissions(r.missions, s, rng);
   return s;

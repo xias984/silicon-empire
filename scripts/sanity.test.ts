@@ -35,6 +35,14 @@ import { BUSINESS_SPRITES } from '../src/sprites/businessSprites';
 import { MANAGER_PORTRAITS, PROTAGONIST_PORTRAITS } from '../src/sprites/characters';
 import { PALETTE } from '../src/sprites/palette';
 
+import {
+  ACHIEVEMENT_CATEGORIES,
+  ACHIEVEMENT_MAP,
+  ACHIEVEMENT_RARITIES,
+  ACHIEVEMENTS,
+  getAchievementBonusPct,
+  getAchievementMultiplier,
+} from '../src/data/achievements';
 import { DIORAMA_EVENTS } from '../src/data/dioramaEvents';
 import { MANAGERS } from '../src/data/managers';
 import {
@@ -1401,6 +1409,276 @@ ok(formatMoney(4.5) === '$4.50' && formatMoney(0) === '$0', 'format small');
   }
   function upToEpilogue(): number[] {
     return CHAPTERS.slice(0, 11).map((c) => c.id);
+  }
+}
+
+// ---------- Sala dei Traguardi ----------
+{
+  type State = ReturnType<typeof createInitialState>;
+  type Edit = (s: State) => void;
+  const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+  const now = Date.now();
+  const make = (edit: Edit = () => undefined) => {
+    const g = new GameStore();
+    g.state = createInitialState();
+    g.state.settings.sound = false;
+    edit(g.state);
+    g.notify();
+    const toasts: string[] = [];
+    g.events.on((e) => {
+      if (e.type === 'toast') toasts.push(e.text);
+    });
+    return { g, toasts };
+  };
+  const stateOf = (edit: Edit) => make(edit).g.state;
+  const ach = (id: string) => ACHIEVEMENT_MAP.get(id)!;
+  const allLevels = (owned: number): Edit => (s) => s.businesses.forEach((b) => (b.owned = owned));
+  const reload = (s: State) => sanitizeState(JSON.parse(JSON.stringify(s)));
+  const eraChapters = (era: number) => CHAPTERS.filter((c) => c.id <= ERAS[era - 1].unlockChapter).map((c) => c.id);
+  const others = ACHIEVEMENTS.map((a) => a.id).filter((id) => id !== 'absolute_collector');
+
+  // Catalogue
+  ok(ACHIEVEMENTS.length === 26 && new Set(ACHIEVEMENTS.map((a) => a.id)).size === 26 && ACHIEVEMENT_MAP.size === 26, 'achievements: 26 with unique ids');
+  ok(
+    ['impero:6', 'cosmici:6', 'sfide:7', 'mitici:7'].join() ===
+      ACHIEVEMENT_CATEGORIES.map((c) => `${c.id}:${ACHIEVEMENTS.filter((a) => a.category === c.id).length}`).join(),
+    'achievements: 4 categories of 6, 6, 7 and 7'
+  );
+  ok(
+    ['bronzo:0.02:1', 'argento:0.04:3', 'oro:0.07:8', 'singolarita:0.12:7', 'mitico:0.2:7'].join() ===
+      Object.entries(ACHIEVEMENT_RARITIES).map(([id, r]) => `${id}:${r.bonus}:${ACHIEVEMENTS.filter((a) => a.rarity === id).length}`).join(),
+    'achievements: 5 rarities with their bonus'
+  );
+  ok(ACHIEVEMENTS.every((a) => a.title && a.desc && a.icon), 'achievements: title, description and icon are always there');
+  ok(ACHIEVEMENTS[25].id === 'absolute_collector', 'achievements: the collector is evaluated last');
+
+  // Thresholds: [id, state that earns it, state that just misses it]
+  const run = (minutesAgo: number, era: number, edit: Edit): Edit => (s) => {
+    s.prestiges = 2;
+    s.chapters = eraChapters(era);
+    s.runStartAt = now - minutesAgo * 60_000;
+    edit(s);
+  };
+  const table: [string, Edit, Edit][] = [
+    ['first_prestige', (s) => (s.prestiges = 1), () => undefined],
+    ['all_managers', (s) => s.businesses.forEach((b) => (b.manager = true)), (s) => s.businesses.forEach((b, i) => (b.manager = i !== 12))],
+    ['missions_100', (s) => (s.missions!.completedCount = 100), (s) => (s.missions!.completedCount = 99)],
+    ['events_100', (s) => (s.totalEventsCompleted = 100), (s) => (s.totalEventsCompleted = 99)],
+    ['taps_5000', (s) => (s.totalTaps = 5000), (s) => (s.totalTaps = 4999)],
+    ['taps_25000', (s) => (s.totalTaps = 25000), (s) => (s.totalTaps = 24999)],
+    ['era_7', (s) => (s.chapters = eraChapters(7)), (s) => (s.chapters = eraChapters(6))],
+    ['era_8', (s) => (s.chapters = eraChapters(8)), (s) => (s.chapters = eraChapters(7))],
+    ['era_9', (s) => (s.chapters = eraChapters(9)), (s) => (s.chapters = eraChapters(8))],
+    ['prestige_10', (s) => (s.prestiges = 10), (s) => (s.prestiges = 9)],
+    ['prestige_25', (s) => (s.prestiges = 25), (s) => (s.prestiges = 24)],
+    ['angels_1b', (s) => (s.angelsClaimed = 1e9), (s) => (s.angelsClaimed = 1e9 - 1)],
+    ['purist_1t', (s) => (s.sessionEarnings = 1e12), (s) => ((s.sessionEarnings = 1e12), (s.runTaps = 1))],
+    ['old_school_100m', (s) => (s.sessionEarnings = 1e8), (s) => ((s.sessionEarnings = 1e8), (s.runManagersHired = 1))],
+    ['speedrun_era6', run(14.9, 6, (s) => (s.businesses[9].owned = 1)), run(15, 6, (s) => (s.businesses[9].owned = 1))],
+    ['speedrun_era7', run(9.9, 7, (s) => (s.sessionEarnings = 1e36)), run(10, 7, (s) => (s.sessionEarnings = 1e36))],
+    ['balanced_50', allLevels(50), (s) => (allLevels(50)(s), (s.businesses[12].owned = 49))],
+    ['balanced_100', allLevels(100), (s) => (allLevels(100)(s), (s.businesses[12].owned = 99))],
+    ['mad_scientist', (s) => (s.runRpEarned = 1e9), (s) => ((s.runRpEarned = 9.9e8), (s.totalResearch = 1e12))],
+    ['multiverse_1vg', (s) => (s.totalEarnings = 1e63), (s) => (s.totalEarnings = 9.9e62)],
+    ['eternity_50', (s) => (s.prestiges = 50), (s) => (s.prestiges = 49)],
+    ['supreme_simulator', (s) => (s.businesses[12].owned = 100), (s) => (allLevels(500)(s), (s.businesses[12].owned = 99))],
+    ['beyond_infinity', allLevels(250), (s) => (allLevels(250)(s), (s.businesses[0].owned = 249))],
+    ['omniscient', (s) => (s.cashUpgrades = CASH_UPGRADES.map((u) => u.id)), (s) => (s.cashUpgrades = CASH_UPGRADES.slice(1).map((u) => u.id))],
+    ['perfect_singularity', (s) => (s.metaUpgrades = META_NODES.map((n) => n.id)), (s) => (s.metaUpgrades = META_NODES.slice(1).map((n) => n.id))],
+    ['absolute_collector', (s) => (s.unlockedAchievements = others), (s) => (s.unlockedAchievements = others.slice(1))],
+  ];
+  ok(table.length === 26 && new Set(table.map(([id]) => id)).size === 26, 'achievements: every threshold is tested');
+  for (const [id, met, missed] of table) {
+    ok(ach(id).check(stateOf(met), now) && !ach(id).check(stateOf(missed), now), `achievements: ${id} unlocks exactly at its threshold`);
+  }
+  ok(
+    [createInitialState(), stateOf((s) => (allLevels(500)(s), (s.totalEarnings = 1e80), (s.prestiges = 99)))].every((s) =>
+      ACHIEVEMENTS.every((a) => {
+        const p = a.getProgress(s, now);
+        return p.target > 0 && p.current >= 0 && p.current <= p.target && p.label.length > 0;
+      })
+    ),
+    'achievements: progress is always within 0 and the target'
+  );
+  ok(ach('omniscient').getProgress(createInitialState()).target === 49 && ach('perfect_singularity').getProgress(createInitialState()).target === 16, 'achievements: 49 tech nodes and 16 meta-nodes');
+
+  // Eras survive a prestige, so a speedrun has to reach the era again in the current run.
+  ok(
+    !ach('speedrun_era6').check(stateOf(run(0.1, 9, () => undefined)), now) &&
+      !ach('speedrun_era7').check(stateOf(run(0.1, 9, (s) => (s.totalEarnings = 1e60))), now),
+    'speedrun: an era unlocked in an earlier run does not count'
+  );
+  ok(!ach('speedrun_era6').check(stateOf((s) => ((s.chapters = eraChapters(6)), (s.businesses[9].owned = 1))), now), 'speedrun: needs at least one prestige');
+
+  // Challenge status
+  {
+    const at = (id: string, edit: Edit) => ach(id).getProgress(stateOf(edit), now);
+    const failed = 'Fallita in questa run — riprova al prossimo Prestigio';
+    const purist = at('purist_1t', () => undefined);
+    ok(purist.challengeStatus === 'active' && purist.label.startsWith('Attiva: 0 tap'), `challenge: purist is live (${purist.label})`);
+    ok(at('old_school_100m', () => undefined).challengeStatus === 'active', 'challenge: old school is live');
+    const live = at('speedrun_era6', run(2 + 26 / 60, 6, () => undefined));
+    ok(live.challengeStatus === 'active' && live.label === 'Attiva: 12:34 rimasti', `challenge: speedrun shows the time left (${live.label})`);
+    const broken: [string, Edit][] = [
+      ['purist_1t', (s) => (s.runTaps = 1)],
+      ['old_school_100m', (s) => (s.runManagersHired = 1)],
+      ['speedrun_era6', run(15, 6, () => undefined)],
+      ['speedrun_era7', run(10, 7, () => undefined)],
+    ];
+    for (const [id, edit] of broken) {
+      const p = at(id, edit);
+      ok(p.challengeStatus === 'failed' && p.label === failed, `challenge: ${id} is reported as failed`);
+    }
+    for (const id of ['speedrun_era6', 'speedrun_era7']) {
+      const p = at(id, (s) => (s.runStartAt = now - 9e6));
+      ok(p.challengeStatus === undefined && p.label === 'Richiede almeno 1 Prestigio', `challenge: ${id} asks for a prestige first`);
+    }
+    ok(ACHIEVEMENTS.filter((a) => a.getProgress(stateOf((s) => (s.prestiges = 1)), now).challengeStatus).length === 4, 'challenge: only the 4 run challenges have a status');
+  }
+
+  // Bonus
+  {
+    ok(getAchievementMultiplier([]) === 1 && getAchievementBonusPct([]) === 0, 'bonus: none without achievements');
+    const some = ['first_prestige', 'all_managers', 'eternity_50'];
+    ok(getAchievementBonusPct(some) === 26 && near(getAchievementMultiplier(some), 1.26), 'bonus: 2% + 4% + 20% add up');
+    ok(getAchievementMultiplier([...some, ...some, 'nope']) === getAchievementMultiplier(some), 'bonus: duplicates and unknown ids are ignored');
+    ok(getAchievementBonusPct(ACHIEVEMENTS.map((a) => a.id)) === 294, 'bonus: all 26 are worth +294%');
+
+    const empire: Edit = (s) => ((s.businesses[4].owned = 10), (s.businesses[4].manager = true));
+    const plain = make(empire).g;
+    const boosted = make((s) => (empire(s), (s.unlockedAchievements = [...some]))).g;
+    ok(near(boosted.stats.achievementBonus, 1.26) && plain.stats.achievementBonus === 1, 'bonus: exposed by the stats');
+    ok(near(boosted.stats.totalPerSec, plain.stats.totalPerSec * 1.26) && near(boosted.stats.researchPerSec, plain.stats.researchPerSec * 1.26), 'bonus: applies to cash/sec and RP/sec');
+    ok(near(boosted.stats.biz[4].profit, plain.stats.biz[4].profit * 1.26) && near(boosted.stats.biz[4].research, plain.stats.biz[4].research * 1.26), 'bonus: applies to every cycle');
+    ok(near(boosted.tapValue(), plain.tapValue() * 1.26) && near(boosted.tapResearch(), 1.26), 'bonus: applies to tap cash and tap RP');
+    ok(boosted.stats.biz[4].cycle === plain.stats.biz[4].cycle && boosted.stats.angelEff === plain.stats.angelEff, 'bonus: leaves speed and angels alone');
+
+    const saves = new Map<string, string>();
+    const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { getItem: (k: string) => saves.get(k) ?? null, setItem: (k: string, v: string) => saves.set(k, v), removeItem: (k: string) => saves.delete(k) },
+    });
+    const away = (g: GameStore) => {
+      g.state.chapters = [0];
+      saves.set('silicon-empire-save-v1', JSON.stringify({ ...g.state, lastSaved: Date.now() - 3_600_000 }));
+      return new GameStore().offline!;
+    };
+    const [a, b] = [away(plain), away(boosted)];
+    ok(Math.abs(b.earned / a.earned - 1.26) < 0.001 && Math.abs(b.research / a.research - 1.26) < 0.001, 'bonus: applies to offline cash and RP');
+    if (real) Object.defineProperty(globalThis, 'localStorage', real);
+    else delete (globalThis as unknown as { localStorage?: unknown }).localStorage;
+  }
+
+  // Unlocking in the store
+  {
+    const { g, toasts } = make((s) => (s.totalTaps = 5000));
+    g.tick(0.4);
+    ok(g.state.unlockedAchievements.length === 0, 'unlock: the game loop checks about once a second');
+    g.tick(0.7);
+    ok(g.state.unlockedAchievements.join() === 'taps_5000' && toasts.join() === '🏆 Traguardo sbloccato: Polpastrelli Caldi (+4% Cash & RP)', `unlock: toast (${toasts.join()})`);
+    ok(near(g.stats.achievementBonus, 1.04), 'unlock: the bonus works at once');
+    g.tick(5);
+    ok(g.evaluateAchievements().length === 0 && g.state.unlockedAchievements.length === 1 && toasts.length === 1, 'unlock: happens only once');
+
+    const sweep = make((s) => {
+      s.unlockedAchievements = others.filter((id) => id !== 'eternity_50' && id !== 'taps_5000');
+      s.prestiges = 50;
+      s.totalTaps = 5000;
+    });
+    ok(
+      sweep.g.evaluateAchievements().join() === 'taps_5000,eternity_50,absolute_collector' && sweep.toasts.length === 3,
+      'unlock: the collector follows in the same pass'
+    );
+    ok(new Set(sweep.g.state.unlockedAchievements).size === 26 && near(sweep.g.stats.achievementBonus, 3.94), 'unlock: all 26, no duplicates');
+
+    const tech = make((s) => ((s.cash = Number.MAX_VALUE), (s.research = 1e20))).g;
+    tech.buyAllAffordableUpgrades();
+    ok(tech.evaluateAchievements().includes('omniscient'), 'unlock: buying the whole tech tree');
+    const meta = make((s) => (s.shards = 1e6)).g;
+    META_NODES.forEach((n) => meta.buyMetaUpgrade(n.id));
+    ok(meta.evaluateAchievements().includes('perfect_singularity'), 'unlock: buying the whole Meta-Albero');
+  }
+
+  // Counters
+  {
+    const { g } = make((s) => (s.cash = 1e30));
+    g.tapDiorama();
+    g.tapDiorama();
+    ok(g.state.totalTaps === 2 && g.state.runTaps === 2, 'counters: taps');
+    g.resolveInstantEvent('overclock');
+    g.resolveDilemma('critical_bug', 'risk', () => 0.999);
+    g.resolveInstantEvent('nope');
+    ok(g.state.totalEventsCompleted === 2, 'counters: events, failed risks included');
+    g.hireManager(0);
+    g.hireManager(0);
+    ok(g.state.runManagersHired === 1, 'counters: a hire counts once');
+    const hired = g.hireAllAffordableManagers();
+    ok(hired > 1 && g.state.runManagersHired === 1 + hired, 'counters: bulk hires count too');
+    ok(near(g.state.runRpEarned, 2) && near(g.state.totalResearch, 2), 'counters: RP of the run');
+  }
+
+  // Prestige
+  {
+    const { g } = make((s) => {
+      s.totalEarnings = 1e12;
+      s.sessionEarnings = 1e12;
+      s.unlockedAchievements = ['taps_5000'];
+      s.totalTaps = 6000;
+      s.totalEventsCompleted = 40;
+      s.missions!.completedCount = 30;
+      s.runTaps = 5;
+      s.runManagersHired = 4;
+      s.runRpEarned = 500;
+      s.runStartAt = now - 9e6;
+      s.runUntracked = true;
+      s.metaUpgrades = ['m_archive'];
+      allLevels(50)(s);
+    });
+    g.prestige();
+    const s = g.state;
+    ok(s.prestiges === 1 && ['taps_5000', 'first_prestige'].every((id) => s.unlockedAchievements.includes(id)), 'prestige: achievements survive, and the first one is awarded');
+    ok(s.unlockedAchievements.includes('balanced_50'), 'prestige: goals met right before the reset are not lost');
+    ok(s.totalTaps === 6000 && s.totalEventsCompleted === 40 && g.missions.completedCount === 30, 'prestige: lifetime counters survive');
+    ok(s.runTaps === 0 && s.runManagersHired === 0 && s.runRpEarned === 0 && s.runStartAt >= now && !s.runUntracked, 'prestige: run counters restart');
+    ok(s.research === 10_000, 'prestige: seed RP does not count as earned in the run');
+    const r = reload(s);
+    ok(
+      r.unlockedAchievements.join() === s.unlockedAchievements.join() && r.totalTaps === 6000 && r.totalEventsCompleted === 40 && r.missions!.completedCount === 30 && r.runStartAt === s.runStartAt,
+      'prestige: everything survives a reload'
+    );
+  }
+
+  // Saves
+  {
+    const fields = ['unlockedAchievements', 'runTaps', 'runManagersHired', 'runStartAt', 'runRpEarned', 'runUntracked', 'totalTaps', 'totalEventsCompleted'];
+    const old = JSON.parse(JSON.stringify(createInitialState())) as Record<string, unknown>;
+    for (const k of fields) delete old[k];
+    Object.assign(old, { cash: 5e20, sessionEarnings: 1e37, totalEarnings: 2e37, prestiges: 3, angels: 7, angelsClaimed: 7, chapters: eraChapters(7) });
+    (old.missions as { completedCount: number }).completedCount = 120;
+    (old.businesses as { owned: number }[])[9].owned = 3;
+    const s = sanitizeState(JSON.parse(JSON.stringify(old)));
+    ok(
+      s.unlockedAchievements.length === 0 && s.runTaps === 0 && s.runManagersHired === 0 && s.runRpEarned === 0 && s.totalTaps === 0 && s.totalEventsCompleted === 0 && s.runStartAt >= now,
+      'old save: new fields get safe defaults'
+    );
+    ok(s.cash === 5e20 && s.totalEarnings === 2e37 && s.prestiges === 3 && s.angels === 7 && s.missions!.completedCount === 120, 'old save: nothing is lost');
+    const { g } = make();
+    g.state = s;
+    g.notify();
+    const got = g.evaluateAchievements();
+    ok(['first_prestige', 'missions_100', 'era_7'].every((id) => got.includes(id)), 'old save: past feats are recognised');
+    ok(!got.some((id) => ach(id).category === 'sfide'), 'old save: a run whose taps, hires and start are unknown wins no challenge');
+    ok(ach('purist_1t').getProgress(reload(g.state)).challengeStatus === 'failed', 'old save: ...and says so, even after a reload');
+    g.prestige();
+    ok(ach('purist_1t').getProgress(g.state).challengeStatus === 'active', 'old save: challenges open at the next prestige');
+    ok(!sanitizeState({ ...old, sessionEarnings: 0 }).runUntracked, 'old save: a run not started yet can be judged');
+
+    const junk = sanitizeState({ ...old, unlockedAchievements: ['era_7', 'era_7', 'hack', 3], runTaps: -4, runManagersHired: 'x', runStartAt: Date.now() + 9e9, runRpEarned: NaN, totalTaps: 1.5, totalEventsCompleted: null });
+    ok(
+      junk.unlockedAchievements.join() === 'era_7' && junk.runTaps === 0 && junk.runManagersHired === 0 && junk.runStartAt <= Date.now() && junk.runRpEarned === 0 && junk.totalTaps === 1 && junk.totalEventsCompleted === 0,
+      'corrupt achievement fields are sanitized'
+    );
   }
 }
 

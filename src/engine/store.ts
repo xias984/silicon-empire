@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { ACHIEVEMENT_RARITIES, ACHIEVEMENTS } from '../data/achievements';
 import { BUSINESSES } from '../data/businesses';
 import { ManagerDef, MANAGERS } from '../data/managers';
 import { ALL_MILESTONES, BUSINESS_MILESTONES, milestoneLabel } from '../data/milestones';
@@ -24,12 +25,12 @@ import {
   missionDone,
   missionRewardLabel,
 } from '../data/missions';
-import { playSfx, setSoundEnabled, Sfx } from './audio';
+import { playAchievement, playSfx, setSoundEnabled, Sfx } from './audio';
 import { EventBus, ToastTone } from './events';
 import { formatMoney, formatNumber } from './format';
 import { bulkCost, claimableAngels, claimableShards, maxAffordable, safeNum } from './math';
 import { clearStorage, exportSave, importSave, loadFromStorage, saveToStorage } from './save';
-import { createInitialState, freshBusinesses } from './state';
+import { createInitialState, freshBusinesses, freshRun } from './state';
 import { boostMultiplier, computeStats, eventCash, liveBoosts, minOwned, TAP_RESEARCH, tapValue } from './stats';
 import type {
   BuyMode,
@@ -50,6 +51,8 @@ const AUTO_BUY_SECONDS = 0.5;
 /** A level may cost at most this share of the cash, so the auto-buyer never blocks saving for bigger goals. */
 export const AUTO_BUY_CASH_SHARE = 0.5;
 const AUTO_BUY_MAX_LEVELS = 200;
+/** Seconds between two checks of the achievements. */
+const ACHIEVEMENT_SECONDS = 1;
 
 export interface BuyInfo {
   qty: number;
@@ -109,6 +112,7 @@ export class GameStore {
   private rafId = 0;
   private lastFrame = 0;
   private autoBuyClock = 0;
+  private achievementClock = 0;
 
   constructor() {
     const loaded = loadFromStorage();
@@ -188,6 +192,7 @@ export class GameStore {
     const s = this.state;
     s.research = safeNum(s.research + a);
     s.totalResearch = safeNum(s.totalResearch + a);
+    s.runRpEarned = safeNum(s.runRpEarned + a);
   }
 
   tick(dt: number, now = Date.now()): void {
@@ -197,6 +202,11 @@ export class GameStore {
     if (this.autoBuyClock >= AUTO_BUY_SECONDS) {
       this.autoBuyClock = 0;
       this.autoBuy();
+    }
+    this.achievementClock += dt;
+    if (this.achievementClock >= ACHIEVEMENT_SECONDS) {
+      this.achievementClock = 0;
+      this.evaluateAchievements();
     }
   }
 
@@ -329,6 +339,30 @@ export class GameStore {
     }
   }
 
+  // ---------------- achievements ----------------
+  /**
+   * Unlock every achievement whose goal is met; returns the new ids. The game loop calls it once a second, which
+   * covers every action: only a Prestige wipes a run, so prestige() checks right before the reset too.
+   */
+  evaluateAchievements(): string[] {
+    const s = this.state;
+    const unlocked: string[] = [];
+    // In catalogue order: "Collezionista Assoluto" comes last and sees the ones unlocked in this very pass.
+    for (const a of ACHIEVEMENTS) {
+      if (s.unlockedAchievements.includes(a.id) || !a.check(s)) continue;
+      s.unlockedAchievements.push(a.id);
+      unlocked.push(a.id);
+      const pct = Math.round(ACHIEVEMENT_RARITIES[a.rarity].bonus * 100);
+      this.toast(`🏆 Traguardo sbloccato: ${a.title} (+${pct}% Cash & RP)`, 'milestone');
+    }
+    if (unlocked.length > 0) {
+      if (s.settings.sound) playAchievement();
+      this.notify();
+      this.save();
+    }
+    return unlocked;
+  }
+
   // ---------------- businesses ----------------
   clickBusiness(i: number): void {
     const b = this.state.businesses[i];
@@ -358,6 +392,8 @@ export class GameStore {
     const amount = this.tapValue();
     this.earn(amount);
     this.gainResearch(this.tapResearch());
+    this.state.totalTaps += 1;
+    this.state.runTaps += 1;
     this.trackMission('diorama_taps');
     this.sfx('click');
     this.notify();
@@ -421,6 +457,7 @@ export class GameStore {
     const cash = outcome.cashSeconds ? eventCash(computeStats(this.state, now), outcome.cashSeconds) : 0;
     this.earn(cash);
     this.trackMission('claim_event');
+    this.state.totalEventsCompleted += 1;
     for (const b of outcome.boosts ?? []) this.addBoost(ev.id, ev.name, b, now);
     return cash;
   }
@@ -585,6 +622,7 @@ export class GameStore {
     b.manager = true;
     b.running = false;
     this.state.managersHiredEver += 1;
+    this.state.runManagersHired += 1;
     this.trackMission('hire_manager');
     this.sfx('hire');
     this.toast(`${m.name} assunto!`, 'good');
@@ -611,6 +649,7 @@ export class GameStore {
       b.manager = true;
       b.running = false;
       s.managersHiredEver += 1;
+      s.runManagersHired += 1;
       this.trackMission('hire_manager');
     }
     this.sfx('hire');
@@ -730,6 +769,7 @@ export class GameStore {
       this.sfx('error');
       return;
     }
+    this.evaluateAchievements();
     const shardGain = this.claimableShards();
     const meta = metaBonuses(s.metaUpgrades);
     s.shards += shardGain;
@@ -743,6 +783,7 @@ export class GameStore {
     s.sessionEarnings = 0;
     s.businesses = freshBusinesses();
     s.cashUpgrades = [];
+    Object.assign(s, freshRun());
     // Unfinished goals sized for the old empire are out of reach now; completed missions stay claimable.
     const { slots } = this.missions;
     slots.forEach((m, i) => {
@@ -755,6 +796,7 @@ export class GameStore {
     this.toast(`+${formatNumber(gain, 0)} Angeli e +${formatNumber(shardGain, 0)} ✦ Frammenti!`, 'angel');
     this.notify();
     this.checkStory(false);
+    this.evaluateAchievements();
     this.save();
   }
 

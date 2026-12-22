@@ -1,3 +1,4 @@
+import { getAchievementMultiplier } from '../data/achievements';
 import { BUSINESSES, CORE_BUSINESS_COUNT } from '../data/businesses';
 import { ALL_MILESTONES, BUSINESS_MILESTONES, MilestoneDef } from '../data/milestones';
 import { metaBonuses } from '../data/metaTree';
@@ -77,7 +78,8 @@ export function computeStats(s: GameState, now = Date.now()): DerivedStats {
   const ups = collectUpgrades(s);
   const meta = metaBonuses(s.metaUpgrades);
   let globalUp = meta.global;
-  let researchMult = meta.research;
+  const achievementBonus = getAchievementMultiplier(s.unlockedAchievements);
+  let researchMult = meta.research * achievementBonus;
   let angelEff = ANGEL_BASE_EFF;
   const bizUp = [...meta.bizProfit];
   for (const u of ups) {
@@ -102,7 +104,7 @@ export function computeStats(s: GameState, now = Date.now()): DerivedStats {
 
   const angelMult = 1 + Math.max(0, s.angels) * angelEff;
   const storyMult = 1 + s.chapters.length * STORY_BONUS_PER_CHAPTER;
-  const globalMult = globalUp * allProfit * angelMult * storyMult;
+  const globalMult = globalUp * allProfit * angelMult * storyMult * achievementBonus;
 
   const profitBoost = boostMultiplier(s.activeBoosts, 'profit', now);
   allSpeed *= boostMultiplier(s.activeBoosts, 'speed', now);
@@ -143,6 +145,7 @@ export function computeStats(s: GameState, now = Date.now()): DerivedStats {
     angelEff,
     angelMult,
     storyMult,
+    achievementBonus,
     totalPerSec: Number.isFinite(totalPerSec) ? totalPerSec : Number.MAX_VALUE,
     researchMult,
     researchPerSec,

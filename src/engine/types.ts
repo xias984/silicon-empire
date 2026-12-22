@@ -97,6 +97,25 @@ export interface GameState {
   metaUpgrades: string[];
   /** Auto-buyer switch; only has an effect once the Auto-Buyer meta-node is unlocked. */
   autoBuyEnabled: boolean;
+  /** Sala dei Traguardi: unlocked ids. Never reset by a Prestige. */
+  unlockedAchievements: string[];
+  /** Diorama taps ever made. Never reset by a Prestige. */
+  totalTaps: number;
+  /** Random events ever completed. Never reset by a Prestige (missions: see MissionsState.completedCount). */
+  totalEventsCompleted: number;
+  /** Diorama taps in this run. */
+  runTaps: number;
+  /** Managers hired in this run. */
+  runManagersHired: number;
+  /** Start of this run, epoch ms. */
+  runStartAt: number;
+  /** RP produced in this run; RP kept or seeded by the Meta-Albero do not count. */
+  runRpEarned: number;
+  /**
+   * True for a run already under way in a save made before achievements: its taps, hires and start time are unknown,
+   * so it cannot win the run challenges. Cleared by the next Prestige.
+   */
+  runUntracked: boolean;
 }
 
 export interface BusinessStats {
@@ -118,6 +137,8 @@ export interface DerivedStats {
   angelEff: number;
   angelMult: number;
   storyMult: number;
+  /** Permanent multiplier on Cash and RP from the unlocked achievements (already in globalMult and researchMult). */
+  achievementBonus: number;
   totalPerSec: number;
   researchMult: number;
   /** RP per second from managed businesses. */

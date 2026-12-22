@@ -156,6 +156,7 @@ export function PrestigeTab({ game }: { game: GameStore }) {
                 <li>Angeli & Upgrade Angeli</li>
                 <li>Frammenti ✦ e Meta-Albero</li>
                 <li>Capitoli e bonus Storia</li>
+                <li>Traguardi e il loro bonus</li>
                 <li>Statistiche totali</li>
               </ul>
             </div>

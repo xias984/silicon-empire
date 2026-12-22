@@ -274,7 +274,24 @@ svg { display: block; image-rendering: pixelated; }
 .angel-count { font-family: var(--font-title); font-size: 11px; color: var(--magenta); }
 .angel-pct { font-size: 16px; color: var(--muted); }
 
-.buy-modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+/* The achievements button shares the row of the buy modes, so the header keeps its height on phones. */
+.buy-row { display: flex; gap: 6px; min-width: 0; }
+.buy-modes { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ach-btn {
+  flex-shrink: 0;
+  border: 0;
+  padding: 0 8px;
+  min-height: 38px;
+  font-family: var(--font-label);
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--amber);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 2px rgba(255, 176, 0, 0.5);
+}
+.ach-btn:hover { background: var(--panel2); }
+.ach-btn:active { transform: translateY(2px); }
+.ach-btn:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .mode-btn {
   border: 0;
   background: var(--panel);
@@ -1222,6 +1239,143 @@ svg { display: block; image-rendering: pixelated; }
   .missions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 }
 
+/* ---------- sala dei traguardi ---------- */
+/* above the fullscreen diorama and tech tree (80), below toasts (90) and modals (95) */
+.ach-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg);
+  background-image: repeating-linear-gradient(to bottom, rgba(255, 176, 0, 0.035) 0 1px, transparent 1px 4px);
+  overscroll-behavior: contain;
+  animation: fade-in 160ms steps(3);
+}
+.ach-head {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: calc(8px + var(--safe-t)) 10px 8px;
+  background: linear-gradient(#141b31, #0e1322);
+  border-bottom: var(--px) solid var(--amber);
+  box-shadow: 0 0 18px rgba(255, 176, 0, 0.25);
+}
+.ach-head > * { width: 100%; max-width: 1080px; margin: 0 auto; }
+.ach-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ach-title {
+  min-width: 0;
+  font-family: var(--font-title);
+  font-size: clamp(11px, 3.6vw, 18px);
+  line-height: 1.4;
+  color: var(--amber);
+  text-shadow: 2px 2px 0 #5a3a00, 0 0 12px rgba(255, 176, 0, 0.35);
+}
+.ach-close { flex-shrink: 0; min-width: 44px; min-height: 44px; }
+.ach-close:focus-visible, .ach-chip:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.ach-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.ach-count { font-family: var(--font-title); font-size: 13px; }
+.ach-total {
+  padding: 4px 8px;
+  font-family: var(--font-label);
+  font-size: 12px;
+  color: var(--green);
+  background: rgba(57, 255, 20, 0.08);
+  box-shadow: 0 0 0 1px var(--green);
+}
+.ach-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.ach-chip {
+  border: 0;
+  min-height: 36px;
+  padding: 4px 10px;
+  font-family: var(--font-label);
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--muted);
+  background: var(--panel);
+  box-shadow: inset -2px -2px 0 rgba(0, 0, 0, 0.45), inset 2px 2px 0 rgba(255, 255, 255, 0.08);
+}
+.ach-chip.active { background: var(--amber); color: #1a1000; }
+
+.ach-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 10px 10px calc(16px + var(--safe-b)); }
+.ach-scroll:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
+.ach-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-width: 1080px; margin: 0 auto; }
+
+.ach-card {
+  --edge: color-mix(in srgb, var(--c) 30%, #1a223b);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  background: #0f1426;
+}
+.ach-card.bronzo { --c: #e0935a; }
+.ach-card.argento { --c: #cfd5e6; }
+.ach-card.oro { --c: #ffc640; }
+.ach-card.singolarita { --c: #00f0ff; }
+.ach-card.mitico { --c: #ff5aa2; background: linear-gradient(135deg, #24102e, #0f1426 60%); }
+.ach-card.unlocked {
+  --edge: var(--c);
+  background: color-mix(in srgb, var(--c) 12%, #0f1426);
+  box-shadow:
+    0 calc(var(--px) * -1) 0 0 var(--edge),
+    0 var(--px) 0 0 var(--edge),
+    calc(var(--px) * -1) 0 0 0 var(--edge),
+    var(--px) 0 0 0 var(--edge),
+    0 0 12px color-mix(in srgb, var(--c) 45%, transparent);
+}
+.ach-card.mitico.unlocked {
+  background: linear-gradient(120deg, #4a1746, #1b1f4d, #4a3310, #4a1746);
+  background-size: 300% 100%;
+  animation: ach-mythic 9s linear infinite;
+}
+@keyframes ach-mythic { to { background-position: -300% 0; } }
+
+.ach-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ach-icon {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  line-height: 1;
+  background: var(--bg);
+  box-shadow: 0 0 0 2px var(--edge);
+}
+.ach-card:not(.unlocked) .ach-icon { filter: grayscale(0.8) brightness(0.8); }
+.ach-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.ach-name { font-family: var(--font-label); font-size: 14px; line-height: 1.2; font-weight: normal; overflow-wrap: anywhere; }
+.ach-card.unlocked .ach-name { color: var(--c); }
+.ach-badges { display: flex; flex-wrap: wrap; gap: 5px; font-family: var(--font-label); font-size: 10px; line-height: 1.2; }
+.ach-badges > * { padding: 2px 5px; white-space: nowrap; }
+.ach-rarity { color: #070a12; background: var(--c); text-transform: uppercase; }
+.ach-card.mitico .ach-rarity { background: linear-gradient(90deg, #ff5aa2, #ffc640, #4df6ff); }
+.ach-bonus { color: var(--green); box-shadow: 0 0 0 1px currentColor; }
+.ach-desc { font-size: 18px; line-height: 1.1; color: #b4bdd6; }
+.ach-foot { margin-top: auto; display: flex; flex-direction: column; gap: 5px; }
+.ach-bar { height: 10px; background: #070a12; box-shadow: 0 0 0 1px var(--edge); overflow: hidden; }
+.ach-fill { height: 100%; background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.25) 0 2px, transparent 2px 8px) var(--c); transition: width 200ms steps(4); }
+.ach-foot-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.ach-label { min-width: 0; font-size: 17px; line-height: 1.1; color: var(--muted); }
+.ach-status { font-family: var(--font-label); font-size: 11px; white-space: nowrap; color: var(--green); }
+.ach-card.active .ach-status { color: var(--amber); }
+.ach-card.failed .ach-status { color: var(--red); }
+.ach-card.failed .ach-fill { background-color: #6b7594; }
+@media (min-width: 640px) {
+  .ach-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1040px) {
+  .ach-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* landscape phones: leave the height to the cards */
+@media (max-height: 520px) {
+  .ach-head { gap: 4px; padding-top: calc(4px + var(--safe-t)); padding-bottom: 4px; }
+}
+
 /* ---------- CRT overlay ---------- */
 .crt-overlay {
   position: fixed;
@@ -1553,7 +1707,7 @@ svg { display: block; image-rendering: pixelated; }
     padding: 12px 16px;
   }
   .brand { order: 0; }
-  .buy-modes { grid-column: 1 / -1; }
+  .buy-row { grid-column: 1 / -1; }
   .settings-btn { order: 3; }
   .logo { font-size: 12px; }
   .cash { font-size: 24px; }
@@ -1571,8 +1725,8 @@ svg { display: block; image-rendering: pixelated; }
 }
 
 @media (min-width: 1040px) {
-  .topbar-inner { grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1.2fr) minmax(210px, 0.7fr); }
-  .buy-modes { grid-column: auto; }
+  .topbar-inner { grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1.1fr) minmax(270px, 0.9fr); }
+  .buy-row { grid-column: auto; }
   .logo { font-size: 14px; }
   .mt-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 }

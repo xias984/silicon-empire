@@ -1,5 +1,5 @@
 // Lightweight 8-bit chiptune SFX via Web Audio (square / triangle oscillators).
-export type Sfx = 'click' | 'buy' | 'milestone' | 'story' | 'prestige' | 'error' | 'hire' | 'event' | 'jackpot' | 'fail';
+export type Sfx = 'click' | 'buy' | 'milestone' | 'story' | 'prestige' | 'error' | 'hire' | 'event' | 'jackpot' | 'fail' | 'achievement';
 
 type Note = [freq: number, dur: number, type?: OscillatorType];
 
@@ -16,6 +16,10 @@ const PATTERNS: Record<Sfx, Note[]> = {
   prestige: [
     [262, 0.09], [330, 0.09], [392, 0.09], [523, 0.09],
     [659, 0.09], [784, 0.09], [1047, 0.28, 'triangle'],
+  ],
+  achievement: [
+    [784, 0.07], [1047, 0.07], [1319, 0.07], [1568, 0.14],
+    [1319, 0.07], [1568, 0.07], [2093, 0.32],
   ],
 };
 
@@ -71,4 +75,9 @@ export function playSfx(name: Sfx): void {
     osc.stop(t + dur + 0.02);
     t += dur * 0.9;
   }
+}
+
+/** 8-bit fanfare for the Sala dei Traguardi. */
+export function playAchievement(): void {
+  playSfx('achievement');
 }
