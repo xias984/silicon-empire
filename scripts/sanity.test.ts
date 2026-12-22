@@ -16,11 +16,12 @@ import {
   missionRewardLabel,
   missionTitle,
 } from '../src/data/missions';
-import { EVENT_LIFETIME, EventScheduler } from '../src/engine/eventScheduler';
+import { EVENT_LIFETIME, EventScheduler, FIRST_SPAWN, NEXT_SPAWN } from '../src/engine/eventScheduler';
 import { createInitialState, sanitizeState } from '../src/engine/state';
 import { boostMultiplier, computeStats, eventCash, tapValue } from '../src/engine/stats';
 import { GameStore } from '../src/engine/store';
 import type { ActiveBoost, BoostKind, Mission, MissionReward, MissionType } from '../src/engine/types';
+import { buildSceneCache, drawScene } from '../src/diorama/scenes';
 import { EVENT_SPRITE_SIZE, EVENT_SPRITES } from '../src/sprites/eventSprites';
 
 let fail = 0;
@@ -317,20 +318,94 @@ ok(formatMoney(4.5) === '$4.50' && formatMoney(0) === '$0', 'format small');
       }
     }
     const gaps = spawns.slice(1).map((t, i) => t - spawns[i]);
-    ok(spawns[0] >= 25 && spawns[0] <= 35.25, `first event after 25-35s (${spawns[0]}s)`);
-    ok(gaps.length > 0 && gaps.every((x) => x >= 90 && x <= 140.25), `next events every 90-140s (${gaps.join(', ')})`);
+    ok(spawns[0] >= 10 && spawns[0] <= 15.25, `first event after 10-15s (${spawns[0]}s)`);
+    ok(gaps.length > 0 && gaps.every((x) => x >= 50 && x <= 80.25), `next events every 50-80s (${gaps.join(', ')})`);
   }
   {
+    ok(EVENT_LIFETIME === 25 && NEXT_SPAWN[0] > EVENT_LIFETIME, 'events last 25s and can never overlap');
     const sch = new EventScheduler(() => 0);
-    sch.tick(25);
+    sch.tick(FIRST_SPAWN[0]);
     ok(!!sch.pending, 'event is waiting');
     sch.tick(EVENT_LIFETIME - 0.1);
-    ok(!!sch.pending, 'event still waiting just before 15s');
+    ok(!!sch.pending, 'event still waiting just before 25s');
     sch.tick(0.2);
-    ok(sch.pending === null, 'event disappears after 15s');
-    sch.tick(90);
+    ok(sch.pending === null, 'event disappears after 25s');
+    sch.tick(NEXT_SPAWN[0]);
     ok(!!sch.take() && sch.take() === null, 'an event can only be collected once');
   }
+}
+
+// ---------- Diorama scenes ----------
+{
+  // Recording 2D context: collects colors and flags non-finite coordinates or invalid alpha.
+  const colors = new Set<string>();
+  let bad = 0;
+  let calls = 0;
+  const check = (...v: number[]) => {
+    calls++;
+    if (!v.every(Number.isFinite)) bad++;
+  };
+  const makeCtx = () => {
+    let alpha = 1;
+    return {
+      set fillStyle(c: unknown) {
+        if (typeof c === 'string') colors.add(c);
+      },
+      get globalAlpha() {
+        return alpha;
+      },
+      set globalAlpha(a: number) {
+        if (!(a >= 0 && a <= 1)) bad++;
+        alpha = a;
+      },
+      fillRect: check,
+      rect: check,
+      drawImage: (_: unknown, x: number, y: number) => check(x, y),
+      createRadialGradient: (...v: number[]) => {
+        check(...v);
+        return { addColorStop: () => undefined };
+      },
+      save: () => undefined,
+      restore: () => undefined,
+      beginPath: () => undefined,
+      clip: () => undefined,
+    };
+  };
+  const g = globalThis as unknown as { document?: unknown };
+  const realDocument = g.document;
+  g.document = { createElement: () => ({ width: 0, height: 0, getContext: makeCtx }) };
+
+  const rich = createInitialState();
+  rich.businesses.forEach((b) => (b.owned = 500));
+  // compact phone/desktop, fullscreen phone portrait/landscape, fullscreen desktop, tiny
+  const sizes = [[107, 68], [356, 84], [130, 282], [211, 98], [213, 120], [40, 30]];
+  const palettes: Set<string>[] = [];
+  for (const e of ERAS) {
+    colors.clear();
+    bad = 0;
+    calls = 0;
+    let alphaOk = true;
+    for (const [W, H] of sizes) {
+      const cache = buildSceneCache(W, H, 16);
+      for (const s of [createInitialState(), rich])
+        for (const t of [0, 1.37, 12345.6]) {
+          const ctx = makeCtx();
+          drawScene(ctx as unknown as CanvasRenderingContext2D, cache, e.id, t, s);
+          alphaOk &&= ctx.globalAlpha === 1;
+        }
+    }
+    ok(calls > 0 && bad === 0 && alphaOk, `Era ${e.roman} scene draws at every size with valid coordinates and alpha`);
+    palettes.push(new Set(colors));
+  }
+  g.document = realDocument;
+  let worst = 0;
+  palettes.forEach((a, i) =>
+    palettes.slice(i + 1).forEach((b) => {
+      const shared = [...a].filter((c) => b.has(c)).length;
+      worst = Math.max(worst, shared / Math.min(a.size, b.size));
+    })
+  );
+  ok(worst < 0.5, `era scenes have distinct palettes (max overlap ${Math.round(worst * 100)}%)`);
 }
 
 // ---------- Missioni Lampo ----------

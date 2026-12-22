@@ -32,7 +32,7 @@ export const ERAS: EraDef[] = [
     chapters: [0],
     unlockChapter: 0,
     subtitle: 'Un portatile rumoroso, uno script Python e un sogno grande quanto la galassia.',
-    visual: 'Garage notturno, scrivania con CRT, lampadina e scatoloni di cartone.',
+    visual: 'Garage in mattoni, lampada al tungsteno e la Mole Antonelliana oltre la finestra.',
     color: '#ffb000',
   },
   {
@@ -43,7 +43,7 @@ export const ERAS: EraDef[] = [
     chapters: [1, 2],
     unlockChapter: 1,
     subtitle: 'I primi clienti paganti: il garage diventa un quartier generale.',
-    visual: 'Rack di server lampeggianti, cavi di rete e pacchetti dati in volo.',
+    visual: 'Loft al neon con vista sulla città, lavagna dei grafici, rack di server e pacchetti dati in volo.',
     color: '#00f0ff',
   },
   {
@@ -54,7 +54,7 @@ export const ERAS: EraDef[] = [
     chapters: [3, 4],
     unlockChapter: 3,
     subtitle: 'Il club del milione e un\u2019intelligenza artificiale che chiede le ferie.',
-    visual: 'Nucleo neurale pulsante con sinapsi al neon collegato ai rack.',
+    visual: 'Camera bianca con mainframe monolitici e un nucleo neurale che levita al centro.',
     color: '#39ff14',
   },
   {
@@ -65,7 +65,7 @@ export const ERAS: EraDef[] = [
     chapters: [5, 6],
     unlockChapter: 5,
     subtitle: 'Unicorno da un miliardo: la città si accende di droni e robot.',
-    visual: 'Skyline cyberpunk, sciami di droni e catena di montaggio robotica.',
+    visual: 'Terrazza industriale sullo skyline cyberpunk, droni di pattuglia e robot sul nastro.',
     color: '#ff2a85',
   },
   {
@@ -76,7 +76,7 @@ export const ERAS: EraDef[] = [
     chapters: [7],
     unlockChapter: 7,
     subtitle: 'Senza gravità: da quassù il garage di Torino è un pixel molto importante.',
-    visual: 'Orizzonte terrestre curvo, anello orbitale e satelliti in rotazione.',
+    visual: 'Ponte di comando a gravità zero: la Terra, l\u2019anello dati e i satelliti oltre il vetro.',
     color: '#cfd5e6',
   },
   {
@@ -87,7 +87,7 @@ export const ERAS: EraDef[] = [
     chapters: [8, 9, 10],
     unlockChapter: 8,
     subtitle: 'Una stella avvolta da pannelli computazionali: l\u2019impero diventa galattico.',
-    visual: 'Stella in fusione, anelli Dyson luccicanti e raggi di energia sull\u2019impero.',
+    visual: 'Osservatorio cosmico: stella, anelli Dyson e raggi di plasma verso i piloni collettori.',
     color: '#ffd24a',
   },
 ];

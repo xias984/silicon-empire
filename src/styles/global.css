@@ -600,7 +600,7 @@ svg { display: block; image-rendering: pixelated; }
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 95; /* above the fullscreen diorama (80) and its toasts (90) */
   background: rgba(3, 5, 10, 0.78);
   display: flex;
   align-items: center;
@@ -703,7 +703,7 @@ svg { display: block; image-rendering: pixelated; }
   left: 50%;
   transform: translateX(-50%);
   bottom: calc(var(--nav-h) + var(--safe-b) + 10px);
-  z-index: 50;
+  z-index: 90;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -731,7 +731,7 @@ svg { display: block; image-rendering: pixelated; }
 .screen-flash {
   position: fixed;
   inset: 0;
-  z-index: 55;
+  z-index: 92;
   pointer-events: none;
   animation: screen-flash 0.9s steps(6) forwards;
 }
@@ -740,10 +740,11 @@ svg { display: block; image-rendering: pixelated; }
 @keyframes screen-flash { to { opacity: 0; } }
 
 /* ---------- empire diorama ---------- */
+.dio-slot { --dio-h: 204px; min-width: 0; min-height: calc(var(--dio-h) + var(--px) * 2); }
 .diorama { padding: 0; }
 .dio-stage {
   position: relative;
-  height: 180px;
+  height: var(--dio-h);
   overflow: clip;
   background: #05070f;
   cursor: pointer;
@@ -769,7 +770,7 @@ svg { display: block; image-rendering: pixelated; }
   box-shadow: 0 0 0 2px var(--edge);
   white-space: nowrap;
   pointer-events: none;
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - 104px);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -855,19 +856,120 @@ svg { display: block; image-rendering: pixelated; }
   15% { opacity: 1; transform: translate(-50%, -90%) scale(1.2); }
   100% { opacity: 0; transform: translate(-50%, -280%) scale(1); }
 }
-.dio-toggle {
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
+/* top-right controls */
+.dio-controls { position: absolute; top: 6px; right: 6px; display: flex; flex-direction: column; gap: 6px; }
+.dio-ctl {
   font-family: var(--font-label);
-  font-size: 9px;
-  padding: 3px 6px;
+  font-size: 10px;
+  line-height: 1;
+  min-height: 26px;
+  padding: 4px 7px;
   border: 0;
+  white-space: nowrap;
   color: var(--muted);
-  background: rgba(5, 7, 15, 0.8);
+  background: rgba(5, 7, 15, 0.82);
   box-shadow: 0 0 0 2px var(--edge);
 }
-.dio-toggle:hover { color: var(--text); }
+.dio-ctl.expand { color: #001a1d; background: var(--cyan); box-shadow: 0 0 0 2px #05070f, 0 0 0 3px var(--cyan); }
+.dio-ctl:hover:not(:disabled) { filter: brightness(1.2); }
+.dio-ctl:active:not(:disabled) { transform: translateY(1px); }
+.dio-ctl:focus-visible,
+.dio-event-banner:focus-visible,
+.dio-event-pill:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.dio-ctl:disabled { opacity: 0.35; cursor: default; }
+
+/* fullscreen mode: same DOM and canvas, pinned over the whole app (modals stay above, see .modal-backdrop) */
+.diorama.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  width: 100vw;
+  max-width: 100%; /* 100vw alone would slide under a classic scrollbar */
+  height: 100vh;
+  height: 100dvh;
+  background: #05070f;
+  overscroll-behavior: contain;
+}
+.diorama.fullscreen .dio-stage { height: 100%; touch-action: none; }
+.dio-fs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; pointer-events: none; }
+.dio-fs-bar .dio-ctl { pointer-events: auto; min-width: 44px; min-height: 40px; font-size: 12px; }
+.dio-fs-bar.top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  justify-content: space-between;
+  padding: calc(8px + var(--safe-t)) 10px 8px;
+  background: linear-gradient(rgba(5, 7, 15, 0.75), transparent);
+}
+.dio-fs-chip {
+  font-family: var(--font-title);
+  font-size: 9px;
+  line-height: 1.2;
+  padding: 8px;
+  white-space: nowrap;
+  background: rgba(5, 7, 15, 0.72);
+  box-shadow: 0 0 0 2px var(--edge);
+}
+.dio-fs-era { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 110px); overflow: hidden; text-overflow: ellipsis; }
+.dio-fs-preview { color: var(--text); }
+.dio-fs-cash { order: 3; flex: 1 0 100%; display: flex; justify-content: center; gap: 14px; }
+.dio-ctl.close { color: #fff; background: rgba(180, 20, 60, 0.85); box-shadow: 0 0 0 2px var(--magenta); }
+.dio-fs-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px calc(10px + var(--safe-b));
+  pointer-events: none;
+}
+.dio-fs-bottom .dio-fs-bar { width: 100%; justify-content: center; }
+.dio-fs-bottom .dio-boosts { margin: 0; justify-content: center; }
+.dio-fs-eras { display: flex; align-items: center; gap: 6px; }
+
+/* random events: neon banner inside the diorama, sticky pill when the diorama is out of sight */
+.dio-event-banner,
+.dio-event-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  font-family: var(--font-label);
+  font-size: 11px;
+  white-space: nowrap;
+  color: #05070f;
+  background: var(--ev);
+  pointer-events: auto;
+  animation: dio-event 0.8s steps(4) infinite;
+}
+.dio-event-banner > span,
+.dio-event-pill > span { flex-shrink: 0; }
+.dio-event-banner > .dio-event-name,
+.dio-event-pill > .dio-event-name { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@keyframes dio-event {
+  0%, 100% { background: var(--ev); box-shadow: 0 0 0 2px #05070f, 0 0 0 4px var(--ev), 0 0 8px var(--ev); }
+  50% { background: #fff; box-shadow: 0 0 0 2px #05070f, 0 0 0 4px #fff, 0 0 24px 4px var(--ev); }
+}
+.diorama:not(.fullscreen) .dio-event-banner { position: absolute; left: 8px; right: 8px; bottom: 8px; min-height: 34px; }
+.dio-fs-bottom .dio-event-banner { max-width: calc(100% - 8px); min-height: 48px; font-size: 13px; }
+.dio-event-pill {
+  position: fixed;
+  top: calc(var(--topbar-h) + 6px);
+  left: 0;
+  right: 0;
+  z-index: 45;
+  width: fit-content;
+  max-width: calc(100% - 20px);
+  min-height: 44px;
+  margin: 0 auto;
+}
 .arcade-btn.dio-show {
   width: calc(100% - var(--px) * 2);
   font-size: 9px;
@@ -876,26 +978,7 @@ svg { display: block; image-rendering: pixelated; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* random events: collapsed bar pill, active boosts, Marco's dilemma */
-.dio-collapsed { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.dio-collapsed .arcade-btn.dio-show { flex: 1; width: auto; min-width: 0; display: block; }
-.dio-event-pill {
-  flex-shrink: 0;
-  border: 0;
-  min-height: 44px;
-  margin-right: var(--px);
-  padding: 0 10px;
-  font-family: var(--font-label);
-  font-size: 10px;
-  white-space: nowrap;
-  color: #05070f;
-  background: var(--ev);
-  animation: dio-event-pill 0.8s steps(4) infinite;
-}
-@keyframes dio-event-pill {
-  0%, 100% { box-shadow: 0 0 0 2px var(--bg), 0 0 4px var(--ev); }
-  50% { box-shadow: 0 0 0 2px #fff, 0 0 16px var(--ev); }
-}
+/* active boosts, Marco's dilemma */
 .dio-boosts { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px var(--px); min-width: 0; }
 .dio-boost {
   --c: var(--amber);
@@ -916,8 +999,13 @@ svg { display: block; image-rendering: pixelated; }
 .dilemma-choices .arcade-btn { width: calc(100% - var(--px) * 2); min-height: 56px; }
 .dilemma-odds { font-family: var(--font-body); font-size: 17px; line-height: 1.1; letter-spacing: 0; }
 @media (min-width: 820px) {
-  .dio-stage { height: 230px; }
-  .dio-badge { font-size: 9px; }
+  .dio-slot { --dio-h: 252px; }
+  .dio-controls { flex-direction: row; }
+  .dio-badge { font-size: 9px; max-width: calc(100% - 210px); }
+  .dio-event-banner, .dio-event-pill { font-size: 13px; }
+  .diorama:not(.fullscreen) .dio-event-banner { left: 0; right: 0; width: fit-content; margin: 0 auto; min-height: 40px; padding: 0 16px; }
+  .dio-fs-chip { font-size: 12px; }
+  .dio-fs-cash { order: 0; flex: 0 1 auto; }
   .dio-next { top: 34px; font-size: 11px; }
   .dio-era-banner-kicker { font-size: 12px; }
   .dio-era-banner-name { font-size: 15px; }

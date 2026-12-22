@@ -1,10 +1,11 @@
 import { DIORAMA_EVENTS } from '../data/dioramaEvents';
 import type { DioramaEvent } from '../data/dioramaEvents';
 
-export const FIRST_SPAWN: [number, number] = [25, 35];
-export const NEXT_SPAWN: [number, number] = [90, 140];
+export const FIRST_SPAWN: [number, number] = [10, 15];
+/** Seconds between one spawn and the next. Always longer than EVENT_LIFETIME, so events never overlap. */
+export const NEXT_SPAWN: [number, number] = [50, 80];
 /** Seconds an event waits to be tapped. */
-export const EVENT_LIFETIME = 15;
+export const EVENT_LIFETIME = 25;
 
 export interface PendingEvent {
   def: DioramaEvent;
